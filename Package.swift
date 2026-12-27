@@ -52,6 +52,9 @@ var targets: [Target] = [
     ),
     at: 2
   )
+  targets.append(
+    .testTarget(name: "SidebarTests", dependencies: ["MarkdownEditor"])
+  )
 #endif
 
 let package = Package(

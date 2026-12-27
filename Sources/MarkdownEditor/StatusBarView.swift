@@ -42,14 +42,17 @@ final class StatusBarView: NSView {
   }
 
   func updateModifiedState(_ isModified: Bool) {
-    stateLabel.stringValue = isModified ? "Modified" : "Saved"
+    let state = isModified ? "Modified" : "Saved"
+    if stateLabel.stringValue != state {
+      stateLabel.stringValue = state
+    }
   }
 
   func update(with statistics: EditorStatistics) {
     wordsLabel.stringValue =
       "\(statistics.wordCount) \(statistics.wordCount == 1 ? "word" : "words")"
     charactersLabel.stringValue = "\(statistics.characterCount) characters"
-    stateLabel.stringValue = statistics.isModified ? "Modified" : "Saved"
+    updateModifiedState(statistics.isModified)
     linesLabel.stringValue =
       "\(statistics.lineCount) \(statistics.lineCount == 1 ? "line" : "lines")"
     locationLabel.stringValue = "Ln \(statistics.line), Col \(statistics.column)"

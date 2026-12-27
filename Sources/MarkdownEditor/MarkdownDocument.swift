@@ -9,6 +9,7 @@ final class MarkdownDocument: NSDocument {
   var recoveryIdentifier = UUID()
   var openedAt = Date()
   var sidebarColor: SidebarDocumentColor = .none
+  private static var openDocumentsChangePending = false
 
   override init() {
     super.init()
@@ -33,6 +34,16 @@ final class MarkdownDocument: NSDocument {
 
   var sidebarDisplayName: String {
     fileURL?.lastPathComponent ?? displayName
+  }
+
+  // Save As can change the name, sort position and icon without opening
+  // another window. Refresh on that change instead of every tab switch.
+  override var fileURL: URL? {
+    didSet {
+      if oldValue != fileURL, !windowControllers.isEmpty {
+        notifyOpenDocumentsChanged()
+      }
+    }
   }
 
   override func makeWindowControllers() {
@@ -222,10 +233,17 @@ final class MarkdownDocument: NSDocument {
   }
 
   private func notifyOpenDocumentsChanged() {
+    // A batch of opens or color changes needs just one list refresh per
+    // window. Observers always read the complete current document list.
+    guard !Self.openDocumentsChangePending else {
+      return
+    }
+    Self.openDocumentsChangePending = true
     DispatchQueue.main.async {
+      Self.openDocumentsChangePending = false
       NotificationCenter.default.post(
         name: AppConstants.openDocumentsChangedNotification,
-        object: self
+        object: nil
       )
     }
   }

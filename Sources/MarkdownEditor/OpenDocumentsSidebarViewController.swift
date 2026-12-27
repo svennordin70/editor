@@ -63,7 +63,7 @@ enum SidebarDocumentColor: String, CaseIterable {
 final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewDataSource,
   NSOutlineViewDelegate, NSMenuDelegate
 {
-  private let outlineView = NSOutlineView()
+  private let outlineView = OpenDocumentsOutlineView()
   private let scrollView = NSScrollView()
   private let sortButton = NSPopUpButton(frame: .zero, pullsDown: false)
   private let contextMenu = NSMenu(title: "Open File")
@@ -86,7 +86,7 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
       return
     }
 
-    let selectedIdentifiers = selectedDocuments().map(\.recoveryIdentifier)
+    let selectedIdentifiers = Set(selectedDocuments().map(\.recoveryIdentifier))
     documents = sortedDocuments()
     outlineView.reloadData()
 
@@ -94,8 +94,24 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
       documents.enumerated().compactMap { index, document in
         selectedIdentifiers.contains(document.recoveryIdentifier) ? index : nil
       })
-    outlineView.selectRowIndexes(selectedIndexes, byExtendingSelection: false)
+    if selectedIndexes != outlineView.selectedRowIndexes {
+      outlineView.selectRowIndexes(selectedIndexes, byExtendingSelection: false)
+    }
     updateSortButtonSelection()
+  }
+
+  // Each tab has its own sidebar. The last row clicked in this one may
+  // belong to a different tab. Keep multi-selections intact for coloring.
+  func selectCurrentDocument() {
+    guard isViewLoaded, outlineView.numberOfSelectedRows <= 1,
+      let current = currentDocumentProvider?(),
+      let index = documents.firstIndex(where: { $0 === current }),
+      index != outlineView.selectedRow
+    else {
+      return
+    }
+
+    outlineView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
   }
 
   func outlineView(
@@ -150,22 +166,6 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
       rowView.documentColor = document.sidebarColor
     }
     return rowView
-  }
-
-  func outlineViewSelectionDidChange(_ notification: Notification) {
-    let selected = selectedDocuments()
-    guard selected.count == 1,
-      let document = selected.first
-    else {
-      return
-    }
-
-    let modifiers = NSApp.currentEvent?.modifierFlags ?? []
-    guard !modifiers.contains(.command), !modifiers.contains(.shift) else {
-      return
-    }
-
-    activate(document: document)
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
@@ -227,6 +227,10 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     outlineView.indentationPerLevel = 12
     outlineView.dataSource = self
     outlineView.delegate = self
+    // Selection notifications also fire during reload, sorting and context
+    // menus. Only a user action may change the key window.
+    outlineView.target = self
+    outlineView.action = #selector(activateSelection(_:))
 
     scrollView.documentView = outlineView
     scrollView.hasVerticalScroller = true
@@ -327,11 +331,27 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     }
   }
 
-  private func activate(document: MarkdownDocument) {
-    let controller = document.ensureEditorWindowController()
+  @objc private func activateSelection(_ sender: NSOutlineView) {
+    let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+    guard modifiers.isDisjoint(with: [.command, .shift, .control]),
+      sender.numberOfSelectedRows == 1,
+      documents.indices.contains(sender.selectedRow)
+    else {
+      return
+    }
+
+    let document = documents[sender.selectedRow]
+    // A close can precede the next list refresh. Never recreate a closed
+    // window from an out-of-date row or ask the current window to refocus.
+    guard document !== currentDocumentProvider?(),
+      NSDocumentController.shared.documents.contains(where: { $0 === document }),
+      let controller = document.windowControllers.first,
+      controller.window?.isKeyWindow != true
+    else {
+      return
+    }
+
     controller.showWindow(nil)
-    controller.window?.makeKeyAndOrderFront(nil)
-    NSApp.activate(ignoringOtherApps: true)
   }
 
   private func updateSortButtonSelection() {
@@ -344,6 +364,20 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
       ($0.representedObject as? String) == rawValue
     }) {
       sortButton.selectItem(at: index)
+    }
+  }
+}
+
+private final class OpenDocumentsOutlineView: NSOutlineView {
+  override func keyDown(with event: NSEvent) {
+    let previousSelection = selectedRowIndexes
+    super.keyDown(with: event)
+
+    // Preserve keyboard navigation without observing programmatic selection.
+    if let action, window?.isKeyWindow == true, selectedRowIndexes != previousSelection,
+      event.modifierFlags.isDisjoint(with: [.command, .shift, .control])
+    {
+      _ = sendAction(action, to: target)
     }
   }
 }

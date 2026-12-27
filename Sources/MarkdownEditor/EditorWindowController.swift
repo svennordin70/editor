@@ -267,7 +267,9 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   }
 
   func windowDidBecomeKey(_ notification: Notification) {
-    openDocumentsSidebarController.reloadDocuments()
+    if isOpenFilesSidebarVisible {
+      openDocumentsSidebarController.selectCurrentDocument()
+    }
   }
 
   func windowDidResize(_ notification: Notification) {
@@ -284,7 +286,9 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   func windowDidUpdate(_ notification: Notification) {
     let isModified = markdownDocument?.isDocumentEdited ?? false
     statusBar.updateModifiedState(isModified)
-    window?.isDocumentEdited = isModified
+    if window?.isDocumentEdited != isModified {
+      window?.isDocumentEdited = isModified
+    }
     updateDocumentTitleField()
 
     if let document = markdownDocument,
@@ -334,6 +338,9 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   @objc func toggleOpenFilesSidebar(_ sender: Any?) {
     sidebarVisibilityWasExplicitlySet = true
     setOpenFilesSidebarVisible(!isOpenFilesSidebarVisible)
+    if isOpenFilesSidebarVisible {
+      openDocumentsSidebarController.selectCurrentDocument()
+    }
   }
 
   @objc func toggleVimMode(_ sender: Any?) {
@@ -943,26 +950,23 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   }
 
   private func handleOpenDocumentsChanged() {
-    openDocumentsSidebarController.reloadDocuments()
-
-    guard !sidebarVisibilityWasExplicitlySet else {
-      return
+    if !sidebarVisibilityWasExplicitlySet {
+      let documentCount = NSDocumentController.shared.documents.compactMap {
+        $0 as? MarkdownDocument
+      }.count
+      setOpenFilesSidebarVisible(documentCount > 1)
     }
 
-    let documentCount = NSDocumentController.shared.documents.compactMap {
-      $0 as? MarkdownDocument
-    }.count
-    setOpenFilesSidebarVisible(documentCount > 1)
+    openDocumentsSidebarController.reloadDocuments()
   }
 
   private func setOpenFilesSidebarVisible(_ visible: Bool) {
-    guard let sidebarSplitViewItem else {
+    guard let sidebarSplitViewItem, visible != isOpenFilesSidebarVisible else {
       return
     }
 
     sidebarSplitViewItem.isCollapsed = !visible
     updateSidebarButtonState()
-    openDocumentsSidebarController.reloadDocuments()
   }
 
   private func updateSidebarButtonState() {
@@ -1014,14 +1018,23 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
       return
     }
 
+    // AppKit sends windowDidUpdate frequently, including to background tabs.
+    // Avoid invalidating the entire title bar and proxy icon on every event.
+    let url = markdownDocument?.fileURL
     let displayName =
-      markdownDocument?.fileURL?.lastPathComponent
+      url?.lastPathComponent
       ?? markdownDocument?.displayName
       ?? "Untitled"
-    titleField.stringValue = displayName
-    window?.title = displayName
-    window?.representedURL = markdownDocument?.fileURL
-    updateTitleFieldWidth()
+    if force || titleField.stringValue != displayName {
+      titleField.stringValue = displayName
+      updateTitleFieldWidth()
+    }
+    if window?.title != displayName {
+      window?.title = displayName
+    }
+    if window?.representedURL != url {
+      window?.representedURL = url
+    }
   }
 
   private func updateTitleFieldWidth() {
