@@ -1,10 +1,29 @@
-# Vidar Editor 1.6
+# Vidar Editor 2.0
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
 
-## Upgrading from Markdown Editor 1.5
+## First launch of 2.0
 
-Quit the old app before opening Vidar Editor. Both use the same preferences, window settings, toolbar configuration and recovery folder. No file migration is needed. Avoid running both versions at once because they share one session manifest.
+Save your work and quit the previous version first. Vidar 2.0 starts with a clean window layout and leaves the 1.x session and recovery files untouched. It keeps the existing preferences and toolbar configuration. Avoid running both versions at once.
+
+## Windows and tabs
+
+Use several independent windows in one copy of Vidar. Each can contain any combination of files and unnamed drafts. No project or folder is required.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘N or ⌘T | Add a blank tab to the active editor window |
+| ⇧⌘N | Create a separate window |
+| ⌘O | Open one or several files in this window |
+| ⌘W | Close the current tab |
+| ⇧⌘W | Close this window and review unsaved changes |
+| ⌘Q | Quit and remember the remaining windows |
+
+**Window → Name Window…** labels a group of tabs in the status bar and Window menu. Clear the field to remove the label. Clicking the filename still renames the file.
+
+Drag a tab to another window or out to the desktop. To move multiple tabs, select their rows in Open Files with ⌘ or ⇧ and right-click **Move to Window**. The menu offers other windows and a new window. Moving a tab preserves its text, undo history and editor state.
+
+Opening the same file again takes you to its existing tab. Finder and Dock opens use the most recent editor window. Files dropped onto an editor open there. Closing the last tab closes its window. Vidar stays running after the last window closes.
 
 ## Build
 
@@ -34,14 +53,14 @@ make test
 make clean
 ```
 
-The app still targets macOS 13 or later. Use a Swift 6 toolchain to run the tests, which include Swift Testing suites. On macOS, `swift test` also exercises 1,500 sidebar actions across 15 documents, plus multi-selection and stale rows after closing a document.
+The app still targets macOS 13 or later. Use a Swift 6 toolchain to run the tests, which include Swift Testing suites. On macOS, `swift test` also exercises 1,500 sidebar actions across 15 documents, plus multi-selection, stale rows, independent sidebars and moves between real editor windows. The move test briefly opens test windows.
 
 ## Current features
 
 - Native Swift and AppKit document application
 - Command-line SwiftPM build
 - New, Open, Open Recent, Save, Save As, Print, and Close
-- Multiple native document tabs with Command-T
+- Independent windows with native tabs and optional names
 - Drag supported text files onto the app, Dock icon, or editor
 - UTF-8 reading and writing
 - Markdown syntax highlighting for `.md` and `.markdown`
@@ -65,7 +84,7 @@ The app still targets macOS 13 or later. Use a Swift 6 toolchain to run the test
 - Status bar with words, characters, saved state, lines, cursor location, selection counts, file size, and encoding
 - First window opens at approximately 60 percent of the available screen
 - The most recently used window size is remembered
-- The most recently used save directory is remembered
+- Open and Save directories are remembered separately for each window
 - Open documents are remembered and restored on the next launch
 - A new blank document is created only when no document was restored or requested
 - Recovery copies for modified saved and unsaved documents
@@ -107,7 +126,7 @@ Use File -> Print or Command-P. Printing uses the standard macOS Print panel, in
 
 ## Vim mode
 
-Vim mode is off by default. Use Shift-Command-V, the Vim toolbar button, or View -> Enable Vim Mode to toggle it for the current editor window. Disabling Vim mode returns the editor to normal macOS text-editing behavior
+Vim mode is off by default. Use Shift-Command-V, the Vim toolbar button, or View -> Enable Vim Mode to toggle it for the current tab. Disabling Vim mode returns the editor to normal macOS text-editing behavior
 
 Implemented Normal-mode commands include
 
@@ -163,22 +182,26 @@ The sidebar
 
 - Uses alphabetical order by default
 - Can switch to Open Time order with the popup at the top
-- Lists every currently open document
+- Lists the tabs in the current window
 - Single-clicks activate an open document
 - Supports Command-click and Shift-click multiple selection
 - Supports right-click -> Color for one or several selected documents
 - Offers None, Blue, Green, Yellow, Orange, Red, and Purple labels
 - Uses contrasting foreground/background colors for each label
 
-The automatic visibility rule applies until you manually toggle the sidebar in that window. A new application session starts again with the normal automatic rule
+Each window remembers its sidebar width, sort order and manual visibility override. With no override, the sidebar opens when the window has two or more tabs. Changing the sort order leaves the tab bar alone.
 
 ## Recovery behavior
 
 Recovery copies and the open-document session are stored under
 
 ```text
-~/Library/Application Support/Markdown Editor/
+~/Library/Application Support/Markdown Editor/Windows-v2/
 ```
+
+Quit with the windows you want to reopen. Vidar remembers names, window positions and sizes, tab order, active tabs, cursor and scroll positions, zoom, Vim enablement and color labels. Closed windows stay closed. If nothing is open or requested at launch, Vidar starts with one blank document.
+
+Save or discard changes in the normal macOS prompts. Discarded edits do not return on relaunch. Crash recovery is limited to the latest completed recovery interval. If a saved file is missing but a recovery copy exists, Vidar opens its contents as an unsaved document.
 
 The recovery system
 
@@ -225,7 +248,8 @@ The build script converts `Resources/AppIcon-1024.png` into a complete macOS `.i
 ## Planned later
 
 - Rendered Markdown preview with toolbar and keyboard switching
-- Remembering precise tab groups and window positions
+- Optional project folders with a visible project.vidar file
+- Reopen Last Closed Window
 - Optional syntax highlighting for programming languages
 - Recovery-management interface
 - Optional spell checking

@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import WorkspaceCore
 
 @testable import VidarEditor
 
@@ -130,5 +131,97 @@ struct SidebarTests {
       try tab.activateSelection()
       #expect(tabs.allSatisfy { $0.controller.showCount == 0 })
     }
+  }
+
+  @Test("Each sidebar sees only its own group and ignores a stale row after a move")
+  func scopedRows() throws {
+    try withTabs(5) { tabs in
+      let left = EditorWorkspace()
+      let right = EditorWorkspace()
+      right.settings.sortOrder = .openTime
+      for (index, tab) in tabs.enumerated() {
+        tab.document.workspace = index < 2 ? left : right
+        tab.document.openedAt = Date(timeIntervalSince1970: Double(10 - index))
+      }
+      for tab in tabs { tab.sidebar.reloadDocuments() }
+      #expect(tabs[0].outline.numberOfRows == 2)
+      #expect(tabs[2].outline.numberOfRows == 3)
+      #expect(tabs[0].outline.row(forItem: tabs[0].document) == 0)
+      #expect(tabs[2].outline.row(forItem: tabs[4].document) == 0)
+      #expect(tabs[2].outline.row(forItem: tabs[0].document) == -1)
+      try tabs[0].select([tabs[1].document])
+      tabs[1].document.workspace = right
+      try tabs[0].activateSelection()
+      #expect(tabs.allSatisfy { $0.controller.showCount == 0 })
+      for tab in tabs { tab.sidebar.reloadDocuments() }
+      #expect(tabs[0].outline.numberOfRows == 1)
+      #expect(tabs[2].outline.numberOfRows == 4)
+    }
+  }
+
+  @Test("A multi-tab move retains the real editor, undo manager, draft, cursor, zoom and Vim state")
+  func moveNativeTabs() throws {
+    _ = NSApplication.shared
+    let originalSize = AppSettings.shared.rememberedWindowSize
+    let auto = NSWindow.allowsAutomaticWindowTabbing
+    NSWindow.allowsAutomaticWindowTabbing = true
+    let windows = WindowCoordinator.shared
+    let left = EditorWorkspace()
+    left.settings.name = "Personal"
+    let right = EditorWorkspace()
+    right.settings.name = "Work"
+    let docs = (0..<4).map { index -> MarkdownDocument in
+      let document = MarkdownDocument()
+      document.displayName = "Draft \(index)"
+      document.text = "A draft with unsaved changes"
+      NSDocumentController.shared.addDocument(document)
+      return document
+    }
+    defer {
+      for document in docs where document.editor != nil {
+        document.updateChangeCount(.changeCleared)
+        document.close()
+      }
+      AppSettings.shared.rememberedWindowSize = originalSize
+      NSWindow.allowsAutomaticWindowTabbing = auto
+    }
+    for document in docs.prefix(3) { windows.show(document, in: left) }
+    windows.show(docs[3], in: right)
+    let editor = try #require(docs[1].editor)
+    let undo = try #require(docs[1].undoManager)
+    docs[1].updateChangeCount(.changeDone)
+    var state = try #require(editor.tabState())
+    state.cursor = 5
+    state.zoom = 1.5
+    state.vimEnabled = true
+    editor.restoreViewState(state)
+
+    // Reopening from a different window should only activate the original.
+    windows.show(docs[1], in: right)
+    #expect(docs[1].workspace === left)
+    #expect(docs[1].windowControllers.count == 1)
+    windows.move([docs[2], docs[1]], from: left, to: right)
+    let moved = windows.snapshot()
+    let group = try #require(moved.windows.first { $0.settings.id == right.settings.id })
+    #expect(group.tabs.map(\.id) == [docs[3], docs[1], docs[2]].map(\.recoveryIdentifier))
+    #expect(moved.windows.first { $0.settings.id == left.settings.id }?.tabs.count == 1)
+    #expect(docs[1].editor === editor)
+    #expect(docs[1].undoManager === undo)
+    #expect(docs[1].isDocumentEdited)
+    #expect(docs[1].text == "A draft with unsaved changes")
+    #expect(editor.tabState()?.cursor == 5)
+    #expect(editor.tabState()?.zoom == 1.5)
+    #expect(editor.isVimModeEnabled)
+
+    windows.move([docs[1], docs[2]], from: right, to: nil)
+    let split = windows.snapshot()
+    #expect(split.windows.count == 3)
+    #expect(docs[1].workspace === docs[2].workspace)
+    #expect(docs[1].workspace?.settings.name == nil)
+    #expect(docs[1].editor === editor)
+    let clean = try #require(docs[3].editor)
+    windows.closeWindow(containing: clean)
+    #expect(!windows.snapshot().windows.contains { $0.settings.id == right.settings.id })
+    #expect(docs[1].isDocumentEdited)
   }
 }

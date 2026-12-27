@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 
 struct AppConstants {
   static let applicationName = "Vidar Editor"
-  static let version = "1.6"
+  static let version = "2.0"
 
-  // Keep the existing session and recovery files accessible across renames.
+  // Keep the existing support root. The 2.0 session lives in its own subdirectory.
   static let applicationSupportDirectoryName = "Markdown Editor"
   static let documentType = "com.local.markdown-editor.text"
   static let tabbingIdentifier = "com.local.MarkdownEditor.documents"

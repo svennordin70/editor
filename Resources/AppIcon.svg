@@ -13,7 +13,7 @@
   <rect x="32" y="32" width="960" height="960" rx="214" fill="url(#blue)"/>
   <rect x="54" y="54" width="916" height="916" rx="192" fill="none" stroke="#5DA7ED" stroke-width="8" opacity="0.55"/>
   <path d="M124 260c72-116 179-177 322-185" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.14"/>
-  <path d="M286 586V318h92l134 166 134-166h92v268h-88V448L512 616 374 448v138h-88z" fill="#FFFFFF"/>
+  <path d="M286 318H396L512 511 628 318H738L544 608H480Z" fill="#FFFFFF"/>
   <path d="M466 626h92v88h86L512 846 380 714h86v-88z" fill="url(#gold)"/>
   <path d="M466 626h92v88h86L512 846 380 714h86v-88z" fill="none" stroke="#E9AD00" stroke-width="9" stroke-linejoin="round"/>
 </svg>

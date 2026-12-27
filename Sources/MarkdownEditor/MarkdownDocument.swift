@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 
 @objc(MarkdownDocument)
 final class MarkdownDocument: NSDocument {
+  var workspace: EditorWorkspace?
+  var editor: EditorWindowController? {
+    windowControllers.compactMap { $0 as? EditorWindowController }.first
+  }
   var text = ""
   var recoveryIdentifier = UUID()
   var openedAt = Date()
@@ -44,6 +48,7 @@ final class MarkdownDocument: NSDocument {
       // NSDocument can set its URL off the main thread.
       DispatchQueue.main.async { [weak self] in
         guard let self, !self.windowControllers.isEmpty else { return }
+        RecoveryManager.shared.scheduleSessionUpdate()
         self.notifyOpenDocumentsChanged()
       }
     }
@@ -55,12 +60,8 @@ final class MarkdownDocument: NSDocument {
 
   @discardableResult
   func ensureEditorWindowController() -> EditorWindowController {
-    if let existingController = windowControllers.compactMap({ $0 as? EditorWindowController })
-      .first
-    {
-      return existingController
-    }
-
+    if let editor { return editor }
+    if workspace == nil { workspace = EditorWorkspace() }
     let windowController = EditorWindowController()
     addWindowController(windowController)
     windowController.loadDocumentContents(from: self)
@@ -185,10 +186,14 @@ final class MarkdownDocument: NSDocument {
     text = decodedText
   }
 
-  override func write(to url: URL, ofType typeName: String) throws {
-    try super.write(to: url, ofType: typeName)
-    AppSettings.shared.lastSaveDirectoryURL = url.deletingLastPathComponent()
-    DispatchQueue.main.async {
+  // write(to:) may receive a temporary safe-save URL. Remember the actual
+  // destination only after the full save succeeds.
+  override func writeSafely(
+    to url: URL, ofType typeName: String, for operation: NSDocument.SaveOperationType
+  ) throws {
+    try super.writeSafely(to: url, ofType: typeName, for: operation)
+    DispatchQueue.main.async { [weak self] in
+      self?.workspace?.settings.saveDirectory = url.deletingLastPathComponent()
       RecoveryManager.shared.scheduleSessionUpdate()
     }
   }
@@ -219,7 +224,7 @@ final class MarkdownDocument: NSDocument {
     savePanel.isExtensionHidden = false
 
     if fileURL == nil {
-      if let directoryURL = AppSettings.shared.lastSaveDirectoryURL {
+      if let directoryURL = workspace?.settings.saveDirectory ?? workspace?.settings.openDirectory {
         savePanel.directoryURL = directoryURL
       }
 
@@ -235,7 +240,7 @@ final class MarkdownDocument: NSDocument {
     return true
   }
 
-  private func notifyOpenDocumentsChanged() {
+  func notifyOpenDocumentsChanged() {
     // A batch of opens or color changes needs just one list refresh per
     // window. Observers always read the complete current document list.
     guard !Self.openDocumentsChangePending else {

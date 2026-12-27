@@ -1,9 +1,19 @@
-# Vidar Editor 1.6 architecture
+# Vidar Editor 2.0 architecture
+
+## Window ownership
+
+One process has one document registry. Each tab is still an NSDocument with its existing EditorWindowController, text view and undo manager. The native NSWindowTabGroup is authoritative for tab membership, visual order and selection. A single tab also works without a native group.
+
+- EditorWorkspace holds a stable ID, optional name, sidebar options and two directory URLs. Documents in the same window share it. No workspace file is required or written.
+- WindowCoordinator explicitly appends new tabs, opens independent windows, focuses existing tabs and moves existing controllers. It observes native tab arrays and reconciles changes after dragging settles. Surviving native groups keep their identities. A detached group inherits preferences with a new ID and no name.
+- WindowCloseReview checks modified tabs with NSDocument before closing the group. It cancels the close if a reviewed tab was edited again.
+- AppDelegate serializes open requests behind restoration. A batch retains its destination if an existing tab gains focus partway through. Paths are resolved on open. Switching tabs does no path lookup.
+- WorkspaceCore contains the window and tab value types, membership rules, geometry handling, session normalization and atomic file store. It has no AppKit dependency.
 
 ## 1.5 outline and printing additions
 
 - `OutlineCore` is platform-neutral and owns outline parsing, hierarchical numbering, subtree depth changes, renumbering, and caret line/column mapping
-- `OutlineController` is the narrow AppKit bridge. It owns per-window Outline mode state and applies OutlineCore edits to the existing `NSTextView`
+- `OutlineController` is the narrow AppKit bridge. It owns per-tab Outline mode state and applies OutlineCore edits to the existing `NSTextView`
 - Explicit outline commands are normal undoable text edits. Automatic renumber cleanup is applied without creating a separate undo step
 - Outline mode does not auto-enable when the user clicks an existing numbered heading
 - Printing delegates to the existing editor view and the native AppKit Print panel; no custom print subsystem was introduced
@@ -12,7 +22,10 @@
 ## Application structure
 
 ```text
+VidarApplication
 AppDelegate
+  WindowCoordinator
+    EditorWorkspace
   MarkdownDocumentController
     MarkdownDocument
       EditorWindowController
@@ -30,6 +43,7 @@ AppDelegate
 AppSettings
 ThemeManager
 RecoveryManager
+  WorkspaceCore
 WindowStateManager
 PreferencesWindowController
 HelpWindowController
@@ -77,7 +91,7 @@ Vim support is intentionally separated into a platform-neutral parser/navigation
 - `VimIndentFormatter` for conservative brace-based indentation
 - `VimExCommand` for the supported `:` command vocabulary
 
-`VimController` owns per-window Vim state and translates parsed commands into `NSTextView` edits and selections. Insert mode passes ordinary typing back to AppKit. Normal and Visual modes consume the Vim command keys before `NSTextView` can insert them
+`VimController` owns per-tab Vim state and translates parsed commands into `NSTextView` edits and selections. Insert mode passes ordinary typing back to AppKit. Normal and Visual modes consume the Vim command keys before `NSTextView` can insert them
 
 `VimClipboard` mirrors Vim yanks and deletes to `NSPasteboard.general`. It retains characterwise, linewise, or blockwise metadata while that pasteboard entry remains current, but external clipboard content is intentionally accepted as ordinary characterwise text
 
@@ -85,7 +99,7 @@ Visual Block mode uses `NSTextView.selectedRanges` to display the rectangular se
 
 The `:` command field temporarily replaces the normal status-bar contents. `EditorWindowController` delegates save/close operations back to `NSDocument`, including its native save panel and dirty-document close confirmation
 
-Vim mode is off by default and is local to each editor window. Disabling it removes the Vim status indicator and returns keyboard input directly to the existing editor path
+Vim mode is off by default and is local to each tab. Disabling it removes the Vim status indicator and returns keyboard input directly to the existing editor path
 
 
 ## Help system
@@ -106,7 +120,7 @@ Help content is generated in code with dynamic AppKit colors so it remains reada
 
 The sidebar
 
-- Reads the global open-document set from `NSDocumentController`
+- Filters the document registry to the current workspace and excludes closing tabs
 - Sorts alphabetically or by `MarkdownDocument.openedAt`
 - Supports multiple selection
 - Activates a document on ordinary single selection
@@ -127,41 +141,24 @@ All documents use the same UTF-8 data model
 
 ## Session restoration
 
-The app bundle and executable use the Vidar Editor name. The bundle identifier, document types, toolbar identifiers and application support directory retain their original values. Existing preferences, file associations and recovery data stay in place.
+Vidar keeps the existing bundle ID, file associations and preferences. Its independent window layout starts fresh. The 1.x files are never migrated or deleted. The new store lives under
 
-`RecoveryManager` stores a manifest at
+~~~text
+~/Library/Application Support/Markdown Editor/Windows-v2/Session.json
+~/Library/Application Support/Markdown Editor/Windows-v2/Recovery/
+~~~
 
-```text
-~/Library/Application Support/Markdown Editor/OpenDocuments.json
-```
+The manifest stores windows in front-to-back order. Each records its frame, settings, selected tab ID and ordered tabs. Each tab records its ID, original URL, title, modified flag, open date, label color, UTF-16 cursor offset, scroll origin, zoom and Vim enablement. Duplicate IDs and duplicate standardized file URLs are filtered while distinct unnamed drafts survive. Frames are constrained to available displays. The active tab is restored after its siblings. Background tabs restore their scroll position when first displayed.
 
-The manifest records
-
-- Recovery identifier
-- Original path when one exists
-- Display name
-- Modified state
-- Associated recovery file when one exists
-- Document open time
-- Sidebar label color
-
-At launch, `AppDelegate` restores the manifest sequentially before deciding whether a new blank document is needed
+VidarApplication captures the layout before native quit review. The final save URLs are applied to that snapshot before committing on successful termination. Cancel leaves the live session active. Closing individual windows before Quit excludes them from the snapshot. Successful native review discards obsolete recovery text. A blank startup tab is created only after restore and queued opens finish.
 
 ## Recovery copies
 
-Modified documents are serialized to separate JSON recovery files under
+RecoveryManager snapshots AppKit state on the main actor. SessionStore performs file operations on a serial queue. The regular snapshot debounce is 1.5 seconds. Only the independent recovery timer captures modified text, by default every five minutes. No manifest writes occur during partial restoration.
 
-```text
-~/Library/Application Support/Markdown Editor/Recovery/
-```
+Each new copy is staged under a unique filename. An atomic manifest write commits the references. Metadata-only writes carry forward existing copies for dirty tabs, including across window moves. Cleanup removes superseded copies after commit. A failed commit leaves the prior manifest and its copies readable. An unreadable manifest pauses persistence for that launch. An unreadable recovery copy is retained and reported.
 
-The recovery interval is configurable from 1 to 120 minutes and defaults to five minutes
-
-For a previously saved document, recovery stores the current editor text and the original path. It never writes to the original path. On restoration, the original is opened first and recovered text is applied as a modified document
-
-For an unsaved document, recovery stores the complete text and display name, then recreates an untitled modified document on the next launch
-
-Session-manifest updates are debounced independently from recovery-copy writes so changing the open-document list does not alter the configured recovery interval
+Recovered content overlays an existing document as unsaved changes. If the original cannot open, its recovered text appears in a modified untitled tab. A missing file without a copy is skipped. No recovery operation writes to an original.
 
 ## Settings
 
@@ -176,9 +173,9 @@ Session-manifest updates are debounced independently from recovery-copy writes s
 
 - Recovery enabled state and interval
 - Line-number visibility
-- Last save directory
-- Last window size
-- Sidebar sort order
+- Fallback content size for newly created windows
+
+Each EditorWorkspace stores its own sidebar settings and last Open and Save directories.
 
 ## Future preview
 
@@ -190,7 +187,7 @@ A rendered preview can be added without changing the document model
 - Add an Edit/Preview toolbar item and keyboard shortcut
 - Keep recovery, sidebar state, and session restoration independent of view mode
 
-## Session restoration ownership (0.8)
+## Session restoration ownership
 
 `RecoveryManager` owns session restoration in Vidar Editor.
 AppKit Resume is disabled for this application and editor windows are marked
@@ -198,3 +195,11 @@ non-restorable. This prevents `NSDocumentController` from recreating windows
 that `RecoveryManager` has already restored. Recovery identifiers remain the
 stable identity for untitled documents, while normalized file paths provide an
 additional uniqueness guard for saved documents.
+
+## macOS release checks
+
+1. Run swift test, then build with ./build-app.sh. Try the macOS setting that always prefers tabs. Verify ⇧⌘N still creates an independent window.
+2. Create two named windows with different sidebar settings, including a hidden sidebar. Open 15 mixed Markdown and plain text files. Repeatedly alternate tabs and open one of the same files from Finder.
+3. Change text, zoom and Vim mode. Move several tabs with the context menu, then drag one out and back. Verify Undo and the cursor in the moved file.
+4. Try ⇧⌘W with multiple dirty tabs and cancel on a later prompt. Then close only that group. Quit with the others open, relaunch and check order, selection, geometry and names.
+5. With disposable files, set recovery to one minute, modify one named and one untitled tab in different windows and wait for the timer. Force quit, relaunch and verify the drafts and original file. Discard the edits and confirm they stay discarded on the following launch.

@@ -19,15 +19,15 @@
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.6</string>
+  <string>2.0</string>
   <key>CFBundleVersion</key>
-  <string>16</string>
+  <string>20</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
-  <string>NSApplication</string>
+  <string>VidarApplication</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

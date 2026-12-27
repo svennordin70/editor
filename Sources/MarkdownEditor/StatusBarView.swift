@@ -18,6 +18,7 @@ final class StatusBarView: NSView {
   private let stackView = NSStackView()
   private let commandStackView = NSStackView()
   private let vimModeLabel = NSTextField(labelWithString: "")
+  private let windowNameLabel = NSTextField(labelWithString: "")
   private let wordsLabel = NSTextField(labelWithString: "0 words")
   private let charactersLabel = NSTextField(labelWithString: "0 characters")
   private let stateLabel = NSTextField(labelWithString: "Saved")
@@ -39,6 +40,12 @@ final class StatusBarView: NSView {
   required init?(coder: NSCoder) {
     super.init(coder: coder)
     configureView()
+  }
+
+  func setWindowName(_ name: String?) {
+    windowNameLabel.stringValue = name ?? ""
+    windowNameLabel.toolTip = name
+    windowNameLabel.isHidden = name == nil
   }
 
   func updateModifiedState(_ isModified: Bool) {
@@ -120,6 +127,13 @@ final class StatusBarView: NSView {
     stackView.spacing = 8
     stackView.edgeInsets = NSEdgeInsets(top: 3, left: 8, bottom: 3, right: 8)
     stackView.translatesAutoresizingMaskIntoConstraints = false
+
+    windowNameLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+    windowNameLabel.textColor = .controlAccentColor
+    windowNameLabel.lineBreakMode = .byTruncatingMiddle
+    windowNameLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 150).isActive = true
+    windowNameLabel.isHidden = true
+    stackView.addArrangedSubview(windowNameLabel)
 
     let labels = [
       wordsLabel,

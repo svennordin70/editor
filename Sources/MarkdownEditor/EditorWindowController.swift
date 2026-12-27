@@ -2,6 +2,7 @@
 
 import AppKit
 import VimCore
+import WorkspaceCore
 
 final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWindowDelegate,
   NSToolbarDelegate, NSTextFieldDelegate, VimControllerDelegate, OutlineControllerDelegate
@@ -30,7 +31,11 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   private var isRenamingTitle = false
   private var zoomScale: CGFloat = 1.0
   private var sidebarSplitViewItem: NSSplitViewItem?
-  private var sidebarVisibilityWasExplicitlySet = false
+  private var applyingSidebarWidth = false
+  private var pendingScrollOrigin: NSPoint?
+  private(set) var isClosing = false
+  private(set) var editRevision: UInt64 = 0
+  var lastActivation: UInt64 = 0
   private var windowConfigurationComplete = false
   private var vimCloseAfterSave = false
 
@@ -38,7 +43,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   private let maximumZoomScale: CGFloat = 3.0
   private let zoomStep: CGFloat = 0.1
 
-  private var markdownDocument: MarkdownDocument? {
+  var markdownDocument: MarkdownDocument? {
     loadedDocument ?? document as? MarkdownDocument
   }
 
@@ -110,9 +115,19 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
       forName: AppConstants.sidebarSettingsChangedNotification,
       object: nil,
       queue: .main
-    ) { [weak self] _ in
-      self?.openDocumentsSidebarController.reloadDocuments()
+    ) { [weak self] notification in
+      guard let self, let workspace = notification.object as? EditorWorkspace,
+        self.markdownDocument?.workspace === workspace
+      else { return }
+      self.handleOpenDocumentsChanged()
     }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(splitResized(_:)), name: NSSplitView.didResizeSubviewsNotification,
+      object: splitViewController.splitView)
+    scrollView.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(clipScrolled(_:)), name: NSView.boundsDidChangeNotification,
+      object: scrollView.contentView)
   }
 
   required init?(coder: NSCoder) {
@@ -162,6 +177,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
       return
     }
 
+    editRevision &+= 1
     document.text = textView.string
     document.updateChangeCount(.changeDone)
     highlighter.scheduleHighlighting()
@@ -203,6 +219,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
 
   func textViewDidChangeSelection(_ notification: Notification) {
     vimController?.selectionDidChange()
+    RecoveryManager.shared.scheduleSessionUpdate()
     updateStatusBar()
   }
 
@@ -267,9 +284,19 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   }
 
   func windowDidBecomeKey(_ notification: Notification) {
+    WindowCoordinator.shared.activated(self)
+    if let visible = markdownDocument?.workspace?.settings.sidebarVisible {
+      setOpenFilesSidebarVisible(visible)
+    }
+    applySidebarWidth()
+    applyPendingScroll()
     if isOpenFilesSidebarVisible {
       openDocumentsSidebarController.selectCurrentDocument()
     }
+  }
+
+  func windowDidMove(_ notification: Notification) {
+    if windowConfigurationComplete { RecoveryManager.shared.scheduleSessionUpdate() }
   }
 
   func windowDidResize(_ notification: Notification) {
@@ -280,6 +307,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
     }
 
     WindowStateManager.remember(size: contentSize)
+    RecoveryManager.shared.scheduleSessionUpdate()
     lineNumberRulerView?.needsDisplay = true
   }
 
@@ -300,17 +328,16 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   }
 
   func windowWillClose(_ notification: Notification) {
+    isClosing = true
     if let contentSize = window?.contentView?.bounds.size {
       WindowStateManager.remember(size: contentSize)
     }
-
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-      RecoveryManager.shared.scheduleSessionUpdate()
-      NotificationCenter.default.post(
-        name: AppConstants.openDocumentsChangedNotification,
-        object: nil
-      )
+    if let document = markdownDocument {
+      RecoveryManager.shared.noteFinalURL(of: document)
+      document.notifyOpenDocumentsChanged()
     }
+    WindowCoordinator.shared.scheduleReconciliation()
+    RecoveryManager.shared.scheduleSessionUpdate()
   }
 
   @objc func saveDocument(_ sender: Any?) {
@@ -336,15 +363,14 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   }
 
   @objc func toggleOpenFilesSidebar(_ sender: Any?) {
-    sidebarVisibilityWasExplicitlySet = true
-    setOpenFilesSidebarVisible(!isOpenFilesSidebarVisible)
-    if isOpenFilesSidebarVisible {
-      openDocumentsSidebarController.selectCurrentDocument()
-    }
+    guard let workspace = markdownDocument?.workspace else { return }
+    workspace.settings.sidebarVisible = !isOpenFilesSidebarVisible
+    workspace.sidebarSettingsChanged()
   }
 
   @objc func toggleVimMode(_ sender: Any?) {
     vimController.toggle()
+    RecoveryManager.shared.scheduleSessionUpdate()
     if !vimController.isEnabled {
       statusBar.hideVimCommandLine()
     }
@@ -769,7 +795,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   private func configureWindow(_ window: NSWindow) {
     window.delegate = self
     window.title = AppConstants.applicationName
-    window.tabbingMode = .preferred
+    window.tabbingMode = .automatic
     window.tabbingIdentifier = AppConstants.tabbingIdentifier
     window.titleVisibility = .hidden
     window.isReleasedWhenClosed = false
@@ -949,15 +975,82 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
     lineNumberRulerView?.needsDisplay = true
   }
 
-  private func handleOpenDocumentsChanged() {
-    if !sidebarVisibilityWasExplicitlySet {
-      let documentCount = NSDocumentController.shared.documents.compactMap {
-        $0 as? MarkdownDocument
-      }.count
-      setOpenFilesSidebarVisible(documentCount > 1)
-    }
+  func tabState() -> TabState? {
+    guard let document = markdownDocument, !isClosing else { return nil }
+    var state = TabState(
+      id: document.recoveryIdentifier, fileURL: document.fileURL,
+      displayName: document.sidebarDisplayName, openedAt: document.openedAt,
+      color: document.sidebarColor.rawValue, isModified: document.isDocumentEdited)
+    state.cursor = textView.selectedRange().location
+    state.scrollOrigin = pendingScrollOrigin ?? scrollView.contentView.bounds.origin
+    state.zoom = zoomScale
+    state.vimEnabled = vimController.isEnabled
+    return state
+  }
 
+  func restoreViewState(_ state: TabState) {
+    handleOpenDocumentsChanged()
+    setZoomScale(state.zoom)
+    textView.setSelectedRange(NSRange(location: state.safeCursor(in: textView.string), length: 0))
+    vimController.setEnabled(state.vimEnabled)
+    pendingScrollOrigin = state.scrollOrigin
+    applyPendingScroll()
+  }
+
+  private func applyPendingScroll() {
+    // Background tabs do not have their final viewport until selected.
+    guard pendingScrollOrigin != nil, window?.isKeyWindow == true else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let origin = self.pendingScrollOrigin, self.window?.isKeyWindow == true else {
+        return
+      }
+      self.pendingScrollOrigin = nil
+      self.window?.contentView?.layoutSubtreeIfNeeded()
+      let clip = self.scrollView.contentView
+      let bounds = NSRect(origin: origin, size: clip.bounds.size)
+      clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+      self.scrollView.reflectScrolledClipView(clip)
+    }
+  }
+
+  private func handleOpenDocumentsChanged() {
+    guard !isClosing, let workspace = markdownDocument?.workspace else { return }
+    let count = NSDocumentController.shared.documents.compactMap { $0 as? MarkdownDocument }
+      .filter { $0.workspace === workspace && $0.editor?.isClosing != true }.count
+    setOpenFilesSidebarVisible(workspace.settings.showsSidebar(tabCount: count))
+    applySidebarWidth()
+    statusBar.setWindowName(workspace.settings.name)
+    updateDocumentTitleField()
     openDocumentsSidebarController.reloadDocuments()
+    if window?.isKeyWindow == true { openDocumentsSidebarController.selectCurrentDocument() }
+  }
+
+  private func applySidebarWidth() {
+    let split = splitViewController.splitView
+    guard isOpenFilesSidebarVisible, let workspace = markdownDocument?.workspace,
+      let current = split.subviews.first?.frame.width, split.bounds.width > 0,
+      abs(current - workspace.settings.sidebarWidth) > 1
+    else { return }
+    applyingSidebarWidth = true
+    split.setPosition(workspace.settings.sidebarWidth, ofDividerAt: 0)
+    applyingSidebarWidth = false
+  }
+
+  @objc private func splitResized(_ notification: Notification) {
+    guard !applyingSidebarWidth, window?.isKeyWindow == true, window?.inLiveResize == false,
+      NSApp.currentEvent?.type == .leftMouseDragged, let workspace = markdownDocument?.workspace,
+      let width = splitViewController.splitView.subviews.first?.frame.width
+    else { return }
+    if isOpenFilesSidebarVisible && width >= 200 {
+      workspace.settings.sidebarWidth = min(360, width)
+    }
+    workspace.settings.sidebarVisible = isOpenFilesSidebarVisible
+    updateSidebarButtonState()
+    RecoveryManager.shared.scheduleSessionUpdate()
+  }
+
+  @objc private func clipScrolled(_ notification: Notification) {
+    if window?.isKeyWindow == true { RecoveryManager.shared.scheduleSessionUpdate() }
   }
 
   private func setOpenFilesSidebarVisible(_ visible: Bool) {
@@ -1001,6 +1094,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
     }
 
     zoomScale = roundedScale
+    RecoveryManager.shared.scheduleSessionUpdate()
     highlighter.fontScale = zoomScale
     textView.font = effectiveEditorFont()
     highlighter.highlightImmediately()
@@ -1029,8 +1123,11 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
       titleField.stringValue = displayName
       updateTitleFieldWidth()
     }
-    if window?.title != displayName {
-      window?.title = displayName
+    let title =
+      markdownDocument?.workspace?.settings.name.map { "\($0) — \(displayName)" } ?? displayName
+    if window?.title != title || force {
+      window?.title = title
+      window?.tab.title = displayName
     }
     if window?.representedURL != url {
       window?.representedURL = url

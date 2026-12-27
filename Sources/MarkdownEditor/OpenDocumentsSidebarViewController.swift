@@ -1,11 +1,9 @@
 // Vidar Editor
 
 import AppKit
+import WorkspaceCore
 
-enum SidebarSortOrder: String, CaseIterable {
-  case alphabetical
-  case openTime
-
+extension SidebarSortOrder {
   var displayName: String {
     switch self {
     case .alphabetical:
@@ -67,6 +65,10 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
   private let scrollView = NSScrollView()
   private let sortButton = NSPopUpButton(frame: .zero, pullsDown: false)
   private let contextMenu = NSMenu(title: "Open File")
+  private let moveMenu = NSMenu(title: "Move to Window")
+
+  private var workspace: EditorWorkspace? { currentDocumentProvider?()?.workspace }
+  private var sortOrder: SidebarSortOrder { workspace?.settings.sortOrder ?? .alphabetical }
   private var documents: [MarkdownDocument] = []
 
   var currentDocumentProvider: (() -> MarkdownDocument?)?
@@ -177,6 +179,27 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     if clickedRow >= 0, !outlineView.selectedRowIndexes.contains(clickedRow) {
       outlineView.selectRowIndexes(IndexSet(integer: clickedRow), byExtendingSelection: false)
     }
+    moveMenu.autoenablesItems = false
+    moveMenu.removeAllItems()
+    guard let workspace else { return }
+    let choices = WindowCoordinator.shared.destinations(excluding: workspace)
+    for (name, target) in choices {
+      let item = moveMenu.addItem(
+        withTitle: name, action: #selector(moveSelection(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = target
+    }
+    if !choices.isEmpty { moveMenu.addItem(.separator()) }
+    let newItem = moveMenu.addItem(
+      withTitle: "New Window", action: #selector(moveSelection(_:)), keyEquivalent: "")
+    newItem.target = self
+    newItem.isEnabled = outlineView.numberOfSelectedRows < documents.count
+  }
+
+  @objc private func moveSelection(_ sender: NSMenuItem) {
+    guard let workspace else { return }
+    WindowCoordinator.shared.move(
+      selectedDocuments(), from: workspace, to: sender.representedObject as? EditorWorkspace)
   }
 
   private func configureHeader(in rootView: NSView) {
@@ -265,6 +288,9 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     }
     colorItem.submenu = colorMenu
     contextMenu.addItem(colorItem)
+    let moveItem = NSMenuItem(title: "Move to Window", action: nil, keyEquivalent: "")
+    moveItem.submenu = moveMenu
+    contextMenu.addItem(moveItem)
     outlineView.menu = contextMenu
   }
 
@@ -275,7 +301,8 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
       return
     }
 
-    AppSettings.shared.sidebarSortOrder = order
+    workspace?.settings.sortOrder = order
+    workspace?.sidebarSettingsChanged()
   }
 
   @objc private func applyDocumentColor(_ sender: NSMenuItem) {
@@ -299,8 +326,10 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
   }
 
   private func sortedDocuments() -> [MarkdownDocument] {
+    let source = workspace
     let openDocuments = NSDocumentController.shared.documents.compactMap { $0 as? MarkdownDocument }
-    switch AppSettings.shared.sidebarSortOrder {
+      .filter { $0.workspace === source && $0.editor?.isClosing != true }
+    switch sortOrder {
     case .alphabetical:
       return openDocuments.sorted { first, second in
         let comparison = first.sidebarDisplayName.localizedCaseInsensitiveCompare(
@@ -343,7 +372,8 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     let document = documents[sender.selectedRow]
     // A close can precede the next list refresh. Never recreate a closed
     // window from an out-of-date row or ask the current window to refocus.
-    guard document !== currentDocumentProvider?(),
+    guard document !== currentDocumentProvider?(), document.workspace === workspace,
+      document.editor?.isClosing != true,
       NSDocumentController.shared.documents.contains(where: { $0 === document }),
       let controller = document.windowControllers.first,
       controller.window?.isKeyWindow != true
@@ -359,7 +389,7 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
       return
     }
 
-    let rawValue = AppSettings.shared.sidebarSortOrder.rawValue
+    let rawValue = sortOrder.rawValue
     if let index = sortButton.itemArray.firstIndex(where: {
       ($0.representedObject as? String) == rawValue
     }) {

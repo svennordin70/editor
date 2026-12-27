@@ -10,6 +10,8 @@ var products: [Product] = [
 ]
 
 var targets: [Target] = [
+  .target(name: "WorkspaceCore"),
+  .testTarget(name: "WorkspaceCoreTests", dependencies: ["WorkspaceCore"]),
   .target(
     name: "MarkdownCore",
     path: "Sources/MarkdownCore"
@@ -47,13 +49,13 @@ var targets: [Target] = [
   targets.insert(
     .executableTarget(
       name: "VidarEditor",
-      dependencies: ["MarkdownCore", "VimCore", "OutlineCore"],
+      dependencies: ["MarkdownCore", "VimCore", "OutlineCore", "WorkspaceCore"],
       path: "Sources/MarkdownEditor"
     ),
     at: 2
   )
   targets.append(
-    .testTarget(name: "SidebarTests", dependencies: ["VidarEditor"])
+    .testTarget(name: "SidebarTests", dependencies: ["VidarEditor", "WorkspaceCore"])
   )
 #endif
 

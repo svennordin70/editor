@@ -384,13 +384,15 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
 
     builder.heading("File")
     builder.keyRows([
-      ("⌘N", "New document"),
-      ("⌘T", "New tab"),
+      ("⌘N", "New document in this window"),
+      ("⌘T", "New tab in this window"),
+      ("⇧⌘N", "New independent window"),
       ("⌘O", "Open one or more supported text files"),
       ("⌘S", "Save"),
       ("⇧⌘S", "Save As"),
       ("⌘P", "Print using the standard macOS Print panel"),
-      ("⌘W", "Close current document/window/tab"),
+      ("⌘W", "Close current tab"),
+      ("⇧⌘W", "Close all tabs in this window"),
       ("⌘Q", "Quit \(AppConstants.applicationName)"),
     ])
 
@@ -435,14 +437,18 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
       ("⌘K", "Create a Markdown link around the current selection"),
     ])
 
+    builder.heading("Independent windows")
+    builder.paragraph(
+      "Use Window → Name Window to label a group of tabs. Leave the name blank to clear it. The name appears in the status bar and Window menu. Opening a file that is already open switches to its existing tab."
+    )
     builder.heading("Open Files sidebar")
     builder.paragraph(
-      "The sidebar is off by default with one open document and on by default with multiple documents until manually toggled. Files can be sorted alphabetically or by open time. Multiple selected files can be assigned one of the built-in contrasting color labels from the right-click Color menu."
+      "Each window lists its own files. The sidebar appears automatically with a second tab until you toggle it manually. Sort by filename or open time. Right-click one or more files to assign a color or use Move to Window. You can also drag tabs between windows."
     )
 
     builder.heading("Documents and recovery")
     builder.paragraph(
-      "The app remembers open documents and the most recent window size. Modified saved documents and new unsaved documents can receive periodic recovery copies without overwriting the original file. Recovery is enabled by default at a five-minute interval and is configurable in Settings."
+      "Quit to restore open windows, tab order, active tabs and positions on your next launch. Windows you close first stay closed. Modified saved documents and new unsaved documents can receive periodic recovery copies without overwriting the original file. Recovery is enabled by default at a five-minute interval and is configurable in Settings."
     )
 
     builder.heading("Appearance")

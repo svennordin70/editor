@@ -22,7 +22,8 @@ final class EditorTextView: NSTextView {
       return super.performDragOperation(sender)
     }
 
-    (NSApp.delegate as? AppDelegate)?.openDocumentURLs(urls)
+    let target = (window?.windowController as? EditorWindowController)?.markdownDocument?.workspace
+    (NSApp.delegate as? AppDelegate)?.openDocumentURLs(urls, in: target)
     return true
   }
 

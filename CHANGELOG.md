@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0
+
+- Added independent windows, optional window names, local sidebars and per-window Open and Save locations.
+- Added ⇧⌘N for New Window and ⇧⌘W for Close Window. ⌘N and ⌘T create a tab in the active window.
+- Added Move to Window for single or multiple sidebar selections alongside native tab dragging.
+- Routed duplicate opens to the existing document and delayed Finder requests until session restoration finishes.
+- Added a versioned window layout and separate recovery store. Version 2.0 begins with a fresh layout and leaves all 1.x session and recovery files in place.
+- Preserved the blue icon, border, highlights and gold arrow and replaced the M with a white V.
+- Added portable session and recovery tests and macOS sidebar and tab movement tests.
+
 ## 1.6
 
 - Renamed the app to Vidar Editor. Existing preferences, toolbar settings and recovery data stay in their original locations.

@@ -2,6 +2,7 @@
 
 import AppKit
 
+@MainActor
 final class MenuBuilder {
   private weak var appDelegate: AppDelegate?
 
@@ -77,6 +78,10 @@ final class MenuBuilder {
         target: appDelegate))
     menu.addItem(
       item(
+        "New Window", action: #selector(AppDelegate.newWindow(_:)), key: "n",
+        modifiers: [.command, .shift], target: appDelegate))
+    menu.addItem(
+      item(
         "Open…", action: #selector(AppDelegate.openDocument(_:)), key: "o", modifiers: [.command],
         target: appDelegate))
 
@@ -89,6 +94,10 @@ final class MenuBuilder {
       item(
         "Close", action: #selector(NSWindow.performClose(_:)), key: "w", modifiers: [.command],
         target: nil))
+    menu.addItem(
+      item(
+        "Close Window", action: #selector(AppDelegate.closeWindow(_:)), key: "w",
+        modifiers: [.command, .shift], target: appDelegate))
     menu.addItem(
       item(
         "Save", action: #selector(NSDocument.save(_:)), key: "s", modifiers: [.command], target: nil
@@ -244,6 +253,9 @@ final class MenuBuilder {
   private func windowMenuItem() -> NSMenuItem {
     let root = NSMenuItem()
     let menu = NSMenu(title: "Window")
+    menu.addItem(
+      item("Name Window…", action: #selector(AppDelegate.nameWindow(_:)), target: appDelegate))
+    menu.addItem(.separator())
     menu.addItem(
       item(
         "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), key: "m",

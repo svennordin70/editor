@@ -9,10 +9,8 @@ final class AppSettings {
     static let recoveryAutosaveEnabled = "recoveryAutosaveEnabled"
     static let recoveryAutosaveIntervalMinutes = "recoveryAutosaveIntervalMinutes"
     static let showLineNumbers = "showLineNumbers"
-    static let lastSaveDirectory = "lastSaveDirectory"
     static let lastWindowWidth = "lastWindowWidth"
     static let lastWindowHeight = "lastWindowHeight"
-    static let sidebarSortOrder = "sidebarSortOrder"
     static let outlineIndentSublevels = "outlineIndentSublevels"
     static let outlineBlankLineBetweenItems = "outlineBlankLineBetweenItems"
   }
@@ -24,7 +22,6 @@ final class AppSettings {
       Key.recoveryAutosaveEnabled: true,
       Key.recoveryAutosaveIntervalMinutes: 5.0,
       Key.showLineNumbers: false,
-      Key.sidebarSortOrder: SidebarSortOrder.alphabetical.rawValue,
       Key.outlineIndentSublevels: false,
       Key.outlineBlankLineBetweenItems: true,
     ])
@@ -61,24 +58,6 @@ final class AppSettings {
     }
   }
 
-  var sidebarSortOrder: SidebarSortOrder {
-    get {
-      guard let rawValue = defaults.string(forKey: Key.sidebarSortOrder),
-        let order = SidebarSortOrder(rawValue: rawValue)
-      else {
-        return .alphabetical
-      }
-      return order
-    }
-    set {
-      defaults.set(newValue.rawValue, forKey: Key.sidebarSortOrder)
-      NotificationCenter.default.post(
-        name: AppConstants.sidebarSettingsChangedNotification,
-        object: self
-      )
-    }
-  }
-
   var outlineIndentSublevels: Bool {
     get {
       defaults.bool(forKey: Key.outlineIndentSublevels)
@@ -96,26 +75,6 @@ final class AppSettings {
     set {
       defaults.set(newValue, forKey: Key.outlineBlankLineBetweenItems)
       notifyChanged()
-    }
-  }
-
-  var lastSaveDirectoryURL: URL? {
-    get {
-      guard let path = defaults.string(forKey: Key.lastSaveDirectory), !path.isEmpty else {
-        return nil
-      }
-
-      var isDirectory: ObjCBool = false
-      guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
-        isDirectory.boolValue
-      else {
-        return nil
-      }
-
-      return URL(fileURLWithPath: path, isDirectory: true)
-    }
-    set {
-      defaults.set(newValue?.path, forKey: Key.lastSaveDirectory)
     }
   }
 

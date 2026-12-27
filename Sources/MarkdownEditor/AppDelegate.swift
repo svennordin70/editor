@@ -2,17 +2,20 @@
 
 import AppKit
 import UniformTypeIdentifiers
+import WorkspaceCore
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
   let documentController: MarkdownDocumentController
   let recentDocumentsMenu = NSMenu(title: "Open Recent")
 
   private lazy var preferencesWindowController = PreferencesWindowController()
   private lazy var helpWindowController = HelpWindowController()
-  private var applicationFinishedLaunching = false
+  private let windows = WindowCoordinator.shared
   private var sessionRestorationFinished = false
-  private var pendingExternalOpenCount = 0
-  private var externalOpenSucceeded = true
+  private var needsInitialDocument = true
+  private var requests: [OpenRequest] = []
+  private var draining = false
   private var settingsObserver: NSObjectProtocol?
 
   init(documentController: MarkdownDocumentController) {
@@ -33,7 +36,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    applicationFinishedLaunching = true
     loadApplicationIcon()
 
     settingsObserver = NotificationCenter.default.addObserver(
@@ -41,32 +43,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
       object: nil,
       queue: .main
     ) { _ in
-      RecoveryManager.shared.settingsDidChange()
+      Task { @MainActor in RecoveryManager.shared.settingsDidChange() }
     }
 
-    RecoveryManager.shared.startAutosaveTimer()
     NSApp.activate(ignoringOtherApps: true)
-
-    restorePreviousSession { [weak self] in
-      guard let self else {
-        return
-      }
-
-      self.sessionRestorationFinished = true
-      self.openUntitledDocumentWhenIdleIfNeeded()
-      RecoveryManager.shared.scheduleSessionUpdate()
-    }
+    Task { @MainActor in await restorePreviousSession() }
   }
 
   func applicationWillTerminate(_ notification: Notification) {
-    guard !documentController.documents.isEmpty else {
-      return
-    }
-
-    RecoveryManager.shared.persistCurrentSession(
-      includeRecoveryCopies: AppSettings.shared.recoveryAutosaveEnabled,
-      synchronously: true
-    )
+    RecoveryManager.shared.finishTermination()
   }
 
   func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
@@ -79,37 +64,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
       return false
     }
 
-    beginExternalOpen(count: 1)
-    open(url: url, asTab: false) { [weak self] succeeded in
-      self?.finishExternalOpen(replySender: nil, succeeded: succeeded)
-    }
+    enqueue([url])
     return true
   }
 
   func application(_ sender: NSApplication, openFiles filenames: [String]) {
-    let urls =
-      filenames
-      .map { URL(fileURLWithPath: $0) }
-      .filter(AppConstants.isSupportedDocumentURL)
-
-    guard !urls.isEmpty else {
-      sender.reply(toOpenOrPrint: .failure)
-      openUntitledDocumentWhenIdleIfNeeded()
-      return
-    }
-
-    beginExternalOpen(count: urls.count)
-
-    for url in urls {
-      open(url: url, asTab: false) { [weak self] succeeded in
-        self?.finishExternalOpen(replySender: sender, succeeded: succeeded)
-      }
-    }
+    enqueue(filenames.map { URL(fileURLWithPath: $0) }, sender: sender)
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    if !flag, documentController.documents.isEmpty {
+    if !flag, sessionRestorationFinished, !draining, documentController.documents.isEmpty {
       newDocument(nil)
     }
     return true
@@ -124,6 +89,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
   }
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(nameWindow(_:)) {
+      return NSApp.keyWindow?.windowController is EditorWindowController
+    }
+    if menuItem.action == #selector(closeWindow(_:)) { return NSApp.keyWindow != nil }
     if menuItem.action == #selector(toggleLineNumbers(_:)) {
       menuItem.state = AppSettings.shared.showLineNumbers ? .on : .off
     } else if menuItem.action == #selector(toggleOpenFilesSidebar(_:)) {
@@ -143,65 +112,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
   }
 
   @objc func newDocument(_ sender: Any?) {
-    do {
-      let document = try documentController.openUntitledDocumentAndDisplay(false)
-      try show(document: document, sender: sender)
-      RecoveryManager.shared.scheduleSessionUpdate()
-    } catch {
-      NSApp.presentError(error)
-    }
+    newDocument(in: windows.activeEditor?.markdownDocument?.workspace ?? EditorWorkspace())
   }
 
   @objc func newTab(_ sender: Any?) {
+    newDocument(sender)
+  }
+
+  // The native tab bar's + button uses this responder action.
+  @objc func newWindowForTab(_ sender: Any?) {
+    newDocument(sender)
+  }
+
+  @objc func newWindow(_ sender: Any?) {
+    newDocument(in: EditorWorkspace())
+  }
+
+  private func newDocument(in workspace: EditorWorkspace) {
     do {
-      let currentWindow = NSApp.keyWindow
-      let document = try documentController.openUntitledDocumentAndDisplay(false)
-      let windowController = try editorWindowController(for: document)
-
-      guard let newWindow = windowController.window else {
-        throw documentWindowError()
-      }
-
-      if let currentWindow, currentWindow !== newWindow {
-        currentWindow.addTabbedWindow(newWindow, ordered: .above)
-      }
-
-      windowController.showWindow(sender)
-      newWindow.makeKeyAndOrderFront(sender)
-      NSApp.activate(ignoringOtherApps: true)
-      RecoveryManager.shared.scheduleSessionUpdate()
+      windows.show(try untitled(), in: workspace)
     } catch {
       NSApp.presentError(error)
     }
   }
 
+  private func untitled() throws -> MarkdownDocument {
+    guard
+      let document = try documentController.openUntitledDocumentAndDisplay(false)
+        as? MarkdownDocument
+    else { throw CocoaError(.fileReadUnknown) }
+    return document
+  }
+
+  @objc func closeWindow(_ sender: Any?) {
+    if let editor = NSApp.keyWindow?.windowController as? EditorWindowController {
+      windows.closeWindow(containing: editor)
+    } else {
+      NSApp.keyWindow?.performClose(sender)
+    }
+  }
+
+  @objc func nameWindow(_ sender: Any?) {
+    guard let editor = NSApp.keyWindow?.windowController as? EditorWindowController,
+      let workspace = editor.markdownDocument?.workspace
+    else { return }
+    let prompt = NSAlert()
+    prompt.messageText = "Name Window"
+    prompt.informativeText = "Leave the name blank to use the current filename."
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 290, height: 24))
+    field.stringValue = workspace.settings.name ?? ""
+    prompt.accessoryView = field
+    prompt.addButton(withTitle: "OK")
+    prompt.addButton(withTitle: "Cancel")
+    prompt.window.initialFirstResponder = field
+    guard prompt.runModal() == .alertFirstButtonReturn else { return }
+    let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    workspace.settings.name = name.isEmpty ? nil : name
+    workspace.sidebarSettingsChanged()
+  }
+
   @objc func openDocument(_ sender: Any?) {
+    let workspace = windows.activeEditor?.markdownDocument?.workspace ?? EditorWorkspace()
     let panel = NSOpenPanel()
+    panel.directoryURL = workspace.settings.openDirectory ?? workspace.settings.saveDirectory
     panel.allowsMultipleSelection = true
     panel.canChooseDirectories = false
     panel.canChooseFiles = true
     panel.resolvesAliases = true
     panel.allowedContentTypes = supportedContentTypes()
-
-    guard panel.runModal() == .OK else {
-      return
-    }
-
-    openDocumentURLs(panel.urls)
+    guard panel.runModal() == .OK else { return }
+    workspace.settings.openDirectory = panel.directoryURL
+    openDocumentURLs(panel.urls, in: workspace)
   }
 
-  func openDocumentURLs(_ urls: [URL]) {
-    for url in urls where AppConstants.isSupportedDocumentURL(url) {
-      open(url: url, asTab: false)
-    }
+  func openDocumentURLs(_ urls: [URL], in workspace: EditorWorkspace? = nil) {
+    enqueue(urls, target: workspace ?? windows.activeEditor?.markdownDocument?.workspace)
   }
 
   @objc func openRecentDocument(_ sender: NSMenuItem) {
-    guard let url = sender.representedObject as? URL else {
-      return
-    }
-
-    open(url: url, asTab: false)
+    if let url = sender.representedObject as? URL { openDocumentURLs([url]) }
   }
 
   @objc func clearRecentDocuments(_ sender: Any?) {
@@ -288,224 +277,134 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     helpWindowController.showOutlineHelp()
   }
 
-  private func beginExternalOpen(count: Int) {
-    if pendingExternalOpenCount == 0 {
-      externalOpenSucceeded = true
-    }
-
-    pendingExternalOpenCount += count
+  // Keep each multi-open together, even if the first URL focuses an existing
+  // tab in another window. Launch events wait until restoration has finished.
+  private struct OpenRequest {
+    let urls: [URL]
+    let target: EditorWorkspace?
+    let sender: NSApplication?
   }
 
-  private func finishExternalOpen(replySender: NSApplication?, succeeded: Bool) {
-    externalOpenSucceeded = externalOpenSucceeded && succeeded
-    pendingExternalOpenCount = max(0, pendingExternalOpenCount - 1)
-
-    guard pendingExternalOpenCount == 0 else {
-      return
-    }
-
-    if let replySender {
-      replySender.reply(toOpenOrPrint: externalOpenSucceeded ? .success : .failure)
-    }
-
-    openUntitledDocumentWhenIdleIfNeeded()
+  private func enqueue(_ urls: [URL], target: EditorWorkspace? = nil, sender: NSApplication? = nil)
+  {
+    let destination =
+      target
+      ?? (sessionRestorationFinished ? windows.activeEditor?.markdownDocument?.workspace : nil)
+    requests.append(OpenRequest(urls: urls, target: destination, sender: sender))
+    drainRequests()
   }
 
-  private func open(
-    url: URL,
-    asTab: Bool,
-    completion: ((Bool) -> Void)? = nil
-  ) {
-    guard AppConstants.isSupportedDocumentURL(url) else {
-      NSSound.beep()
-      completion?(false)
-      return
+  private func drainRequests() {
+    guard sessionRestorationFinished, !draining else { return }
+    draining = true
+    Task { @MainActor in
+      while !requests.isEmpty {
+        let request = requests.removeFirst()
+        let target =
+          request.target ?? windows.activeEditor?.markdownDocument?.workspace ?? EditorWorkspace()
+        var success = !request.urls.isEmpty
+        for url in request.urls {
+          guard AppConstants.isSupportedDocumentURL(url) else {
+            success = false
+            continue
+          }
+          do {
+            let document = try await read(url)
+            documentController.noteNewRecentDocumentURL(url)
+            windows.show(document, in: target)
+          } catch {
+            NSApp.presentError(error)
+            success = false
+          }
+        }
+        request.sender?.reply(toOpenOrPrint: success ? .success : .failure)
+      }
+      draining = false
+      if needsInitialDocument {
+        needsInitialDocument = false
+        if documentController.documents.isEmpty { newDocument(nil) }
+      }
     }
+  }
 
-    documentController.openDocument(withContentsOf: url, display: false) {
-      [weak self] document, alreadyOpen, error in
-      guard let self else {
-        completion?(false)
-        return
+  private func read(_ url: URL) async throws -> MarkdownDocument {
+    // Only resolve paths on actual opens. Tab selection never touches disk.
+    let canonical = url.standardizedFileURL.resolvingSymlinksInPath()
+    if let existing = documentController.document(for: canonical) as? MarkdownDocument {
+      return existing
+    }
+    let (opened, _) = try await documentController.openDocument(
+      withContentsOf: canonical, display: false)
+    guard let document = opened as? MarkdownDocument else { throw CocoaError(.fileReadUnknown) }
+    return document
+  }
+
+  private func restorePreviousSession() async {
+    do {
+      let saved = try await RecoveryManager.shared.restore()
+      for layout in saved.session.windows.reversed() {
+        await restore(layout, copies: saved.copies)
       }
-
-      if let error {
-        NSApp.presentError(error)
-        completion?(false)
-        return
+      if !saved.unreadableCopies.isEmpty {
+        let warning = NSAlert()
+        warning.messageText = "Vidar could not read every recovery copy."
+        warning.informativeText =
+          "The affected tabs could only be restored from saved files. Any unreadable copies were left in the Windows-v2/Recovery folder."
+        warning.runModal()
       }
+      RecoveryManager.shared.restorationFinished()
+    } catch {
+      // Do not overwrite a damaged or newer manifest. The user can still
+      // open, edit and save ordinary documents in this launch.
+      let alert = NSAlert(error: error)
+      alert.messageText = "Vidar could not read the previous session."
+      alert.informativeText =
+        "Session saving and recovery are paused for this launch to protect the existing copies. \(error.localizedDescription)"
+      alert.runModal()
+    }
+    sessionRestorationFinished = true
+    drainRequests()
+  }
 
-      guard let document else {
-        completion?(false)
-        return
-      }
-
-      self.documentController.noteNewRecentDocumentURL(url)
-
+  private func restore(_ layout: WindowState, copies: [UUID: String]) async {
+    let workspace = EditorWorkspace(settings: layout.settings)
+    var restored: [(editor: EditorWindowController, state: TabState)] = []
+    for state in layout.tabs {
+      let recovered = copies[state.id]
       do {
-        let windowController = try self.editorWindowController(for: document)
-
-        if asTab, !alreadyOpen,
-          let currentWindow = NSApp.keyWindow,
-          let newWindow = windowController.window,
-          currentWindow !== newWindow
-        {
-          currentWindow.addTabbedWindow(newWindow, ordered: .above)
+        let document: MarkdownDocument
+        if let url = state.fileURL {
+          do {
+            document = try await read(url)
+          } catch {
+            // A missing or unreadable original should never cost a draft.
+            guard recovered != nil else { throw error }
+            document = try untitled()
+          }
+        } else {
+          guard !state.isModified || recovered != nil else { continue }
+          document = try untitled()
         }
-
-        try self.show(document: document, sender: nil)
-        RecoveryManager.shared.scheduleSessionUpdate()
+        // A symlink or a second launch request can refer to the same file.
+        guard document.editor == nil else { continue }
+        document.restore(
+          text: recovered, recoveryIdentifier: state.id, displayName: state.displayName,
+          markModified: recovered != nil, openedAt: state.openedAt,
+          sidebarColor: SidebarDocumentColor(rawValue: state.color) ?? .none)
+        windows.show(document, in: workspace)
+        if let editor = document.editor { restored.append((editor, state)) }
       } catch {
-        NSApp.presentError(error)
-        completion?(false)
-        return
+        NSLog("Vidar could not restore %@: %@", state.displayName, error.localizedDescription)
       }
-      completion?(true)
     }
-  }
-
-  private func openUntitledDocumentWhenIdleIfNeeded() {
-    guard applicationFinishedLaunching,
-      sessionRestorationFinished,
-      pendingExternalOpenCount == 0,
-      documentController.documents.isEmpty
-    else {
-      return
+    guard let front = restored.first(where: { $0.state.id == layout.selected }) ?? restored.first
+    else { return }
+    windows.focus(front.editor)
+    if let window = front.editor.window, let fallback = NSScreen.main?.visibleFrame {
+      let frame = layout.fittedFrame(on: NSScreen.screens.map(\.visibleFrame), fallback: fallback)
+      window.setFrame(frame, display: true)
     }
-
-    newDocument(nil)
-  }
-
-  private func restorePreviousSession(completion: @escaping () -> Void) {
-    let plans = RecoveryManager.shared.loadRestorationPlan()
-    guard !plans.isEmpty else {
-      completion()
-      return
-    }
-
-    restore(plans: plans, index: 0, completion: completion)
-  }
-
-  private func restore(
-    plans: [RestorableDocument],
-    index: Int,
-    completion: @escaping () -> Void
-  ) {
-    guard index < plans.count else {
-      completion()
-      return
-    }
-
-    let plan = plans[index]
-    let continueRestoring: () -> Void = { [weak self] in
-      guard let self else {
-        completion()
-        return
-      }
-      self.restore(plans: plans, index: index + 1, completion: completion)
-    }
-
-    if let originalURL = plan.originalURL,
-      FileManager.default.fileExists(atPath: originalURL.path),
-      AppConstants.isSupportedDocumentURL(originalURL)
-    {
-      documentController.openDocument(withContentsOf: originalURL, display: false) {
-        [weak self] document, _, error in
-        guard let self else {
-          continueRestoring()
-          return
-        }
-
-        if let error {
-          NSLog(
-            "%@ session restore failed: %@", AppConstants.applicationName,
-            error.localizedDescription)
-          continueRestoring()
-          return
-        }
-
-        guard let document = document as? MarkdownDocument else {
-          continueRestoring()
-          return
-        }
-
-        self.finishRestoring(document: document, plan: plan)
-        continueRestoring()
-      }
-      return
-    }
-
-    do {
-      guard
-        let document = try documentController.openUntitledDocumentAndDisplay(false)
-          as? MarkdownDocument
-      else {
-        continueRestoring()
-        return
-      }
-
-      finishRestoring(document: document, plan: plan)
-    } catch {
-      NSLog(
-        "%@ untitled restore failed: %@", AppConstants.applicationName, error.localizedDescription)
-    }
-
-    continueRestoring()
-  }
-
-  private func finishRestoring(document: MarkdownDocument, plan: RestorableDocument) {
-    document.restore(
-      text: plan.recoveredText,
-      recoveryIdentifier: plan.recoveryIdentifier,
-      displayName: plan.displayName,
-      markModified: plan.shouldMarkModified,
-      openedAt: plan.openedAt,
-      sidebarColor: plan.sidebarColor
-    )
-
-    do {
-      try show(document: document, sender: nil)
-    } catch {
-      NSLog(
-        "%@ restored window failed: %@", AppConstants.applicationName, error.localizedDescription)
-    }
-  }
-
-  private func show(document: NSDocument, sender: Any?) throws {
-    let windowController = try editorWindowController(for: document)
-    guard let window = windowController.window else {
-      throw documentWindowError()
-    }
-
-    windowController.showWindow(sender)
-    window.makeKeyAndOrderFront(sender)
-    NSApp.activate(ignoringOtherApps: true)
-  }
-
-  private func editorWindowController(for document: NSDocument) throws -> EditorWindowController {
-    guard let markdownDocument = document as? MarkdownDocument else {
-      throw NSError(
-        domain: "MarkdownEditor",
-        code: 2,
-        userInfo: [
-          NSLocalizedDescriptionKey:
-            "\(AppConstants.applicationName) received an unsupported document class."
-        ]
-      )
-    }
-
-    return markdownDocument.ensureEditorWindowController()
-  }
-
-  private func documentWindowError() -> NSError {
-    NSError(
-      domain: "MarkdownEditor",
-      code: 1,
-      userInfo: [
-        NSLocalizedDescriptionKey:
-          "\(AppConstants.applicationName) could not create a document window."
-      ]
-    )
+    for (editor, state) in restored { editor.restoreViewState(state) }
   }
 
   private func rebuildRecentDocumentsMenu() {
@@ -542,13 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
   }
 
   private func currentEditorWindowController() -> EditorWindowController? {
-    if let controller = NSApp.keyWindow?.windowController as? EditorWindowController {
-      return controller
-    }
-
-    return documentController.currentDocument?.windowControllers
-      .compactMap { $0 as? EditorWindowController }
-      .first
+    windows.activeEditor
   }
 
   private func supportedContentTypes() -> [UTType] {
