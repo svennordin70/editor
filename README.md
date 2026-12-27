@@ -1,10 +1,10 @@
-# Vidar Editor 2.1
+# Vidar Editor 2.1.1
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
 
-## Upgrading to 2.1
+## Upgrading to 2.1.1
 
-Save your work and quit the previous version first. Vidar 2.1 reads the existing 2.0 window layout and recovery copies. It leaves the 1.x session untouched. It keeps the existing preferences and toolbar configuration. Avoid running both versions at once.
+Save your work and quit the previous version first. Vidar 2.1.1 reads existing 2.0 and 2.1 window layouts and recovery copies. It leaves the 1.x session untouched. It keeps the existing preferences and toolbar configuration. Avoid running both versions at once.
 
 ## Windows and tabs
 
@@ -50,7 +50,7 @@ An empty or missing name uses the folder name. Double-click the profile in Proje
 
 ## Build
 
-Extract 2.1 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
+Extract 2.1.1 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
 
 Requirements
 
@@ -191,7 +191,7 @@ Search commands `/`, `n`, and `N` are intentionally deferred to a later version.
 
 ## Help
 
-Use Help → Vidar Editor Help to open the native Help window. The left sidebar provides separate pages and is designed to accept additional pages later
+Use Help → Vidar Editor Help to open Help on the current display. The window fits the available screen space. Resize it to adjust the reading width. Switching pages keeps the window in place and starts at the top of the new page.
 
 Current pages
 

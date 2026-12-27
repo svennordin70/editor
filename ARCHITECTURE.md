@@ -1,4 +1,4 @@
-# Vidar Editor 2.1 architecture
+# Vidar Editor 2.1.1 architecture
 
 ## Window ownership
 
@@ -117,13 +117,16 @@ Vim mode is off by default and is local to each tab. Disabling it removes the Vi
 
 `HelpWindowController` owns a native resizable Help window with a persistent left-side page list and a scrollable rich-text content area
 
-The Help window provides three pages
+The split view lays out both scroll views before the page list and text view take their initial widths. The text container tracks the reading pane as it resizes. A hanging indent aligns wrapped descriptions with their shortcut tab stop.
+
+The Help window provides four pages
 
 - App & Shortcuts
+- Projects
 - Outline Mode
 - Vim Keys
 
-Help content is generated in code with dynamic AppKit colors so it remains readable in Light and Dark appearance. The page model is intentionally small and extensible; adding another Help topic requires adding a page case and its attributed-text builder without changing the editor or document architecture
+Help uses dynamic AppKit colors for Light and Dark appearance. Add a topic with a new page case and its attributed-text builder.
 
 ## Open-files sidebar
 

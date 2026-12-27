@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct AppConstants {
   static let applicationName = "Vidar Editor"
-  static let version = "2.1"
+  static let version = "2.1.1"
 
   // Keep the existing support root. The 2.0 session lives in its own subdirectory.
   static let applicationSupportDirectoryName = "Markdown Editor"

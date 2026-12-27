@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+
+- Center Help on the current display and fit the whole window within the available screen area.
+- Size each Help page to the reading pane, restore the top and left margins on page changes and align wrapped shortcut descriptions.
+- Added macOS tests for Help sizing, margins, scrolling and text wrapping on all four pages.
+
 ## 2.1
 
 - Added optional directory projects alongside independent windows. ⇧⌘O opens a project folder without creating a file. New Project creates a visible JSON template and protects existing profiles.

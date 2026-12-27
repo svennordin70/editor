@@ -24,6 +24,8 @@ private enum HelpPage: Int, CaseIterable {
 
 final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, NSOutlineViewDelegate
 {
+  private static let preferredContentSize = NSSize(width: 960, height: 680)
+  private static let minimumContentSize = NSSize(width: 640, height: 430)
   private let outlineView = NSOutlineView()
   private let contentTextView = NSTextView()
   private let contentScrollView = NSScrollView()
@@ -31,7 +33,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
 
   init() {
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 820, height: 620),
+      contentRect: NSRect(origin: .zero, size: Self.preferredContentSize),
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
       defer: false
@@ -40,7 +42,8 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     super.init(window: window)
     window.title = "\(AppConstants.applicationName) Help"
     window.isReleasedWhenClosed = false
-    window.contentMinSize = NSSize(width: 640, height: 430)
+    window.tabbingMode = .disallowed
+    window.contentMinSize = Self.minimumContentSize
     configureContent()
     select(page: .appShortcuts)
   }
@@ -50,9 +53,33 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
   }
 
   override func showWindow(_ sender: Any?) {
+    // Use the editor's display and include the title bar in the fit. Opening
+    // another help topic in a visible window should leave a user's resize alone.
+    if let window, !window.isVisible, !window.isMiniaturized,
+      let screen = NSApp.keyWindow?.screen ?? NSApp.mainWindow?.screen ?? NSScreen.main
+    {
+      let preferred = window.frameRect(
+        forContentRect: NSRect(origin: .zero, size: Self.preferredContentSize))
+      let frame = Self.openingFrame(preferred: preferred.size, visible: screen.visibleFrame)
+      let available = window.contentRect(forFrameRect: frame).size
+      window.contentMinSize = NSSize(
+        width: min(Self.minimumContentSize.width, available.width),
+        height: min(Self.minimumContentSize.height, available.height))
+      window.setFrame(frame, display: false)
+      window.contentView?.layoutSubtreeIfNeeded()
+      scrollToStart()
+    }
     super.showWindow(sender)
-    window?.center()
     NSApp.activate(ignoringOtherApps: true)
+  }
+
+  static func openingFrame(preferred: NSSize, visible: NSRect) -> NSRect {
+    let area = visible.insetBy(dx: min(20, visible.width * 0.05), dy: min(20, visible.height * 0.05))
+    let width = min(preferred.width, area.width)
+    let height = min(preferred.height, area.height)
+    return NSRect(
+      x: (area.midX - width / 2).rounded(), y: (area.midY - height / 2).rounded(),
+      width: width, height: height)
   }
 
   func showVimKeys() {
@@ -68,11 +95,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
   }
 
   private func show(page: HelpPage) {
-    selectedPage = page
-    if let row = HelpPage.allCases.firstIndex(of: page) {
-      outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-    }
-    updateContent()
+    select(page: page)
     showWindow(nil)
   }
 
@@ -138,7 +161,9 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
       return
     }
 
-    selectedPage = HelpPage.allCases[row]
+    let page = HelpPage.allCases[row]
+    guard page != selectedPage else { return }
+    selectedPage = page
     updateContent()
   }
 
@@ -147,19 +172,21 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
       return
     }
 
-    let splitView = NSSplitView()
+    let splitView = NSSplitView(frame: contentView.bounds)
     splitView.isVertical = true
     splitView.dividerStyle = .thin
     splitView.translatesAutoresizingMaskIntoConstraints = false
 
     let sidebarScrollView = NSScrollView()
     sidebarScrollView.hasVerticalScroller = true
+    sidebarScrollView.hasHorizontalScroller = false
+    sidebarScrollView.horizontalScrollElasticity = .none
     sidebarScrollView.autohidesScrollers = true
     sidebarScrollView.borderType = .noBorder
 
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("HelpPages"))
     column.title = "Help"
-    column.width = 178
+    column.resizingMask = .autoresizingMask
     outlineView.addTableColumn(column)
     outlineView.outlineTableColumn = column
     outlineView.headerView = nil
@@ -168,32 +195,12 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     outlineView.dataSource = self
     outlineView.delegate = self
     outlineView.backgroundColor = .windowBackgroundColor
-    sidebarScrollView.documentView = outlineView
-
-    contentTextView.isEditable = false
-    contentTextView.isSelectable = true
-    contentTextView.minSize = NSSize(width: 0, height: 0)
-    contentTextView.maxSize = NSSize(
-      width: CGFloat.greatestFiniteMagnitude,
-      height: CGFloat.greatestFiniteMagnitude
-    )
-    contentTextView.frame = NSRect(x: 0, y: 0, width: 600, height: 600)
-    contentTextView.isRichText = true
-    contentTextView.drawsBackground = false
-    contentTextView.textContainerInset = NSSize(width: 26, height: 24)
-    contentTextView.textContainer?.containerSize = NSSize(
-      width: 600,
-      height: CGFloat.greatestFiniteMagnitude
-    )
-    contentTextView.textContainer?.widthTracksTextView = true
-    contentTextView.isHorizontallyResizable = false
-    contentTextView.isVerticallyResizable = true
-    contentTextView.autoresizingMask = [.width]
 
     contentScrollView.hasVerticalScroller = true
+    contentScrollView.hasHorizontalScroller = false
+    contentScrollView.horizontalScrollElasticity = .none
     contentScrollView.autohidesScrollers = true
     contentScrollView.borderType = .noBorder
-    contentScrollView.documentView = contentTextView
 
     let sidebarContainer = NSView()
     sidebarContainer.addSubview(sidebarScrollView)
@@ -227,7 +234,42 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
       splitView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
 
+    // Start both document views at their clip views' actual widths. The
+    // width autoresizing mask preserves any initial difference on every resize.
+    contentView.layoutSubtreeIfNeeded()
+    let sidebarSize = sidebarScrollView.contentView.bounds.size
+    outlineView.frame = NSRect(origin: .zero, size: sidebarSize)
+    outlineView.autoresizingMask = [.width]
+    column.width = sidebarSize.width
+    sidebarScrollView.documentView = outlineView
     outlineView.reloadData()
+    window?.initialFirstResponder = outlineView
+    configureReadingPane()
+  }
+
+  private func configureReadingPane() {
+    let viewport = contentScrollView.contentView.bounds.size
+    let inset = NSSize(width: 24, height: 24)
+    contentTextView.isEditable = false
+    contentTextView.isSelectable = true
+    contentTextView.isRichText = true
+    contentTextView.drawsBackground = false
+    contentTextView.minSize = .zero
+    contentTextView.maxSize = NSSize(
+      width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    contentTextView.isHorizontallyResizable = false
+    contentTextView.isVerticallyResizable = true
+    contentTextView.frame = NSRect(origin: .zero, size: viewport)
+    contentTextView.autoresizingMask = [.width]
+    contentTextView.textContainerInset = inset
+    if let container = contentTextView.textContainer {
+      container.lineFragmentPadding = 0
+      container.heightTracksTextView = false
+      container.containerSize = NSSize(
+        width: max(1, viewport.width - 2 * inset.width), height: CGFloat.greatestFiniteMagnitude)
+      container.widthTracksTextView = true
+    }
+    contentScrollView.documentView = contentTextView
   }
 
   private func select(page: HelpPage) {
@@ -253,7 +295,15 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     }
 
     contentTextView.textStorage?.setAttributedString(content)
-    contentTextView.scrollRangeToVisible(NSRange(location: 0, length: 0))
+    contentTextView.setSelectedRange(NSRange(location: 0, length: 0))
+    scrollToStart()
+  }
+
+  private func scrollToStart() {
+    // Revealing the first glyph can leave the leading and top padding offscreen.
+    let clip = contentScrollView.contentView
+    clip.scroll(to: .zero)
+    contentScrollView.reflectScrolledClipView(clip)
   }
 
   private func vimHelp() -> NSAttributedString {
@@ -506,6 +556,7 @@ private final class HelpTextBuilder {
   private let value = NSMutableAttributedString(string: "")
   private let paragraphStyle: NSMutableParagraphStyle = {
     let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byWordWrapping
     style.paragraphSpacing = 9
     style.lineSpacing = 2
     return style
@@ -544,12 +595,18 @@ private final class HelpTextBuilder {
   }
 
   func keyRows(_ rows: [(String, String)]) {
+    // A hanging indent keeps wrapped lines in the description column.
+    let descriptionStart: CGFloat = 120
+    let keyStyle = NSMutableParagraphStyle()
+    keyStyle.lineBreakMode = .byWordWrapping
+    keyStyle.firstLineHeadIndent = 0
+    keyStyle.headIndent = descriptionStart
+    keyStyle.tabStops = [NSTextTab(textAlignment: .left, location: descriptionStart, options: [:])]
+    keyStyle.defaultTabInterval = descriptionStart
+    keyStyle.paragraphSpacing = 4
+
     for (key, description) in rows {
       let line = NSMutableAttributedString()
-      let keyStyle = NSMutableParagraphStyle()
-      keyStyle.tabStops = [NSTextTab(textAlignment: .left, location: 150, options: [:])]
-      keyStyle.defaultTabInterval = 150
-      keyStyle.paragraphSpacing = 4
 
       line.append(
         NSAttributedString(
