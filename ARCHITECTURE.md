@@ -1,4 +1,4 @@
-# Vidar Editor 2.0 architecture
+# Vidar Editor 2.0.1 architecture
 
 ## Window ownership
 

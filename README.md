@@ -1,4 +1,4 @@
-# Vidar Editor 2.0
+# Vidar Editor 2.0.1
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
 

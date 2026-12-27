@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 import WorkspaceCore
+#if canImport(CoreGraphics)
+  import CoreGraphics
+#endif
 
 @Suite("Independent windows")
 struct WindowSessionTests {

@@ -1,6 +1,10 @@
 // Vidar Editor
 
 import Foundation
+#if canImport(CoreGraphics)
+  // The macOS SDK supplies the geometry extensions and conformances here.
+  import CoreGraphics
+#endif
 
 package enum SidebarSortOrder: String, CaseIterable, Codable, Sendable {
   case alphabetical

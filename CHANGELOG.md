@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1
+
+- Import Core Graphics in the window session model and its tests on macOS. This fixes compilation of point and rectangle operations and their Codable and Equatable conformances. The session format and editor behavior are unchanged.
+
 ## 2.0
 
 - Added independent windows, optional window names, local sidebars and per-window Open and Save locations.
