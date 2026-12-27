@@ -40,8 +40,11 @@ final class MarkdownDocument: NSDocument {
   // another window. Refresh on that change instead of every tab switch.
   override var fileURL: URL? {
     didSet {
-      if oldValue != fileURL, !windowControllers.isEmpty {
-        notifyOpenDocumentsChanged()
+      guard oldValue != fileURL else { return }
+      // NSDocument can set its URL off the main thread.
+      DispatchQueue.main.async { [weak self] in
+        guard let self, !self.windowControllers.isEmpty else { return }
+        self.notifyOpenDocumentsChanged()
       }
     }
   }
