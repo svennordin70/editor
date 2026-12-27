@@ -1,0 +1,245 @@
+// Markdown Editor 1.5
+
+import AppKit
+import UniformTypeIdentifiers
+
+@objc(MarkdownDocument)
+final class MarkdownDocument: NSDocument {
+  var text = ""
+  var recoveryIdentifier = UUID()
+  var openedAt = Date()
+  var sidebarColor: SidebarDocumentColor = .none
+
+  override init() {
+    super.init()
+    hasUndoManager = true
+  }
+
+  override class var autosavesInPlace: Bool {
+    false
+  }
+
+  override class var readableTypes: [String] {
+    [AppConstants.documentType]
+  }
+
+  override class var writableTypes: [String] {
+    [AppConstants.documentType]
+  }
+
+  var usesMarkdownHighlighting: Bool {
+    AppConstants.isMarkdownDocumentURL(fileURL)
+  }
+
+  var sidebarDisplayName: String {
+    fileURL?.lastPathComponent ?? displayName
+  }
+
+  override func makeWindowControllers() {
+    _ = ensureEditorWindowController()
+  }
+
+  @discardableResult
+  func ensureEditorWindowController() -> EditorWindowController {
+    if let existingController = windowControllers.compactMap({ $0 as? EditorWindowController })
+      .first
+    {
+      return existingController
+    }
+
+    let windowController = EditorWindowController()
+    addWindowController(windowController)
+    windowController.loadDocumentContents(from: self)
+    notifyOpenDocumentsChanged()
+    return windowController
+  }
+
+  func renameDocument(to proposedName: String, completion: @escaping (Error?) -> Void) {
+    let trimmedName = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let validatedName = validatedDocumentName(trimmedName) else {
+      completion(
+        NSError(
+          domain: "MarkdownEditor",
+          code: 20,
+          userInfo: [NSLocalizedDescriptionKey: "Please enter a valid file name."]
+        ))
+      return
+    }
+
+    guard let currentURL = fileURL else {
+      displayName = validatedName
+      for controller in windowControllers {
+        controller.window?.title = validatedName
+      }
+      RecoveryManager.shared.scheduleSessionUpdate()
+      notifyOpenDocumentsChanged()
+      completion(nil)
+      return
+    }
+
+    var finalName = validatedName
+    if URL(fileURLWithPath: finalName).pathExtension.isEmpty,
+      !currentURL.pathExtension.isEmpty
+    {
+      finalName += ".\(currentURL.pathExtension)"
+    }
+
+    let destinationURL = currentURL.deletingLastPathComponent().appendingPathComponent(finalName)
+    if destinationURL.standardizedFileURL == currentURL.standardizedFileURL {
+      completion(nil)
+      return
+    }
+
+    if FileManager.default.fileExists(atPath: destinationURL.path) {
+      completion(
+        NSError(
+          domain: "MarkdownEditor",
+          code: 21,
+          userInfo: [
+            NSLocalizedDescriptionKey:
+              "A file named \"\(finalName)\" already exists in this folder."
+          ]
+        ))
+      return
+    }
+
+    move(to: destinationURL) { error in
+      if error == nil {
+        NSDocumentController.shared.noteNewRecentDocumentURL(destinationURL)
+        RecoveryManager.shared.scheduleSessionUpdate()
+        self.notifyOpenDocumentsChanged()
+      }
+      completion(error)
+    }
+  }
+
+  func restore(
+    text recoveredText: String?,
+    recoveryIdentifier: UUID,
+    displayName: String,
+    markModified: Bool,
+    openedAt: Date?,
+    sidebarColor: SidebarDocumentColor
+  ) {
+    self.recoveryIdentifier = recoveryIdentifier
+    self.openedAt = openedAt ?? Date()
+    self.sidebarColor = sidebarColor
+    if fileURL == nil {
+      self.displayName = displayName
+    }
+
+    if let recoveredText {
+      text = recoveredText
+    }
+
+    if markModified {
+      updateChangeCount(.changeDone)
+    }
+  }
+
+  func setSidebarColor(_ color: SidebarDocumentColor) {
+    guard sidebarColor != color else {
+      return
+    }
+
+    sidebarColor = color
+    RecoveryManager.shared.scheduleSessionUpdate()
+    notifyOpenDocumentsChanged()
+  }
+
+  override func data(ofType typeName: String) throws -> Data {
+    guard let data = text.data(using: .utf8) else {
+      throw NSError(
+        domain: NSCocoaErrorDomain,
+        code: NSFileWriteInapplicableStringEncodingError,
+        userInfo: [NSLocalizedDescriptionKey: "The document could not be encoded as UTF-8."]
+      )
+    }
+
+    return data
+  }
+
+  override func read(from data: Data, ofType typeName: String) throws {
+    guard let decodedText = String(data: data, encoding: .utf8) else {
+      throw NSError(
+        domain: NSCocoaErrorDomain,
+        code: NSFileReadInapplicableStringEncodingError,
+        userInfo: [NSLocalizedDescriptionKey: "The file is not valid UTF-8 text."]
+      )
+    }
+
+    text = decodedText
+  }
+
+  override func write(to url: URL, ofType typeName: String) throws {
+    try super.write(to: url, ofType: typeName)
+    AppSettings.shared.lastSaveDirectoryURL = url.deletingLastPathComponent()
+    DispatchQueue.main.async {
+      RecoveryManager.shared.scheduleSessionUpdate()
+    }
+  }
+
+  override func fileNameExtension(
+    forType typeName: String,
+    saveOperation: NSDocument.SaveOperationType
+  ) -> String? {
+    if let existingExtension = fileURL?.pathExtension, !existingExtension.isEmpty {
+      return existingExtension
+    }
+
+    return "txt"
+  }
+
+  override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
+    var contentTypes: [UTType] = [.plainText]
+    if let markdownType = UTType(filenameExtension: "md") {
+      contentTypes.append(markdownType)
+    }
+    if let markdownLongType = UTType(filenameExtension: "markdown") {
+      contentTypes.append(markdownLongType)
+    }
+    contentTypes.append(.sourceCode)
+
+    savePanel.allowedContentTypes = contentTypes
+    savePanel.allowsOtherFileTypes = true
+    savePanel.isExtensionHidden = false
+
+    if fileURL == nil {
+      if let directoryURL = AppSettings.shared.lastSaveDirectoryURL {
+        savePanel.directoryURL = directoryURL
+      }
+
+      var proposedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+      if proposedName.isEmpty || proposedName == "Untitled" {
+        proposedName = "Untitled.txt"
+      } else if URL(fileURLWithPath: proposedName).pathExtension.isEmpty {
+        proposedName += ".txt"
+      }
+      savePanel.nameFieldStringValue = proposedName
+    }
+
+    return true
+  }
+
+  private func notifyOpenDocumentsChanged() {
+    DispatchQueue.main.async {
+      NotificationCenter.default.post(
+        name: AppConstants.openDocumentsChangedNotification,
+        object: self
+      )
+    }
+  }
+
+  private func validatedDocumentName(_ name: String) -> String? {
+    guard !name.isEmpty,
+      name != ".",
+      name != "..",
+      !name.contains("/"),
+      !name.contains(":")
+    else {
+      return nil
+    }
+
+    return name
+  }
+}

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="blue" x1="120" y1="70" x2="910" y2="955" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0866C6"/>
+      <stop offset="0.45" stop-color="#0047A5"/>
+      <stop offset="1" stop-color="#012169"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="420" y1="600" x2="620" y2="835" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE16B"/>
+      <stop offset="1" stop-color="#FFC928"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="214" fill="url(#blue)"/>
+  <rect x="54" y="54" width="916" height="916" rx="192" fill="none" stroke="#5DA7ED" stroke-width="8" opacity="0.55"/>
+  <path d="M124 260c72-116 179-177 322-185" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" opacity="0.14"/>
+  <path d="M286 586V318h92l134 166 134-166h92v268h-88V448L512 616 374 448v138h-88z" fill="#FFFFFF"/>
+  <path d="M466 626h92v88h86L512 846 380 714h86v-88z" fill="url(#gold)"/>
+  <path d="M466 626h92v88h86L512 846 380 714h86v-88z" fill="none" stroke="#E9AD00" stroke-width="9" stroke-linejoin="round"/>
+</svg>

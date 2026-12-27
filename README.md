@@ -1,0 +1,225 @@
+# Markdown Editor 1.5
+
+A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
+
+## Build
+
+Requirements
+
+- macOS 13 or newer
+- Xcode Command Line Tools or Xcode with Swift 5.9 or newer
+
+Build and create the application bundle
+
+```bash
+./build-app.sh
+```
+
+Launch it
+
+```bash
+open "dist/Markdown Editor.app"
+```
+
+Other commands
+
+```bash
+make app
+make run
+make test
+make clean
+```
+
+## Current features
+
+- Native Swift and AppKit document application
+- Command-line SwiftPM build
+- New, Open, Open Recent, Save, Save As, Print, and Close
+- Multiple native document tabs with Command-T
+- Drag supported text files onto the app, Dock icon, or editor
+- UTF-8 reading and writing
+- Markdown syntax highlighting for `.md` and `.markdown`
+- Bare URL and Markdown-link detection
+- Command-click opens links in the default browser
+- Command-K inserts a Markdown link
+- Native undo, redo, cut, copy, paste, Find, and Find and Replace
+- Compact customizable icon toolbar
+- Editable filename centered as a real toolbar item
+- Zoom In, Zoom Out, and Actual Size
+- Center Current Line command similar to Vim `zz`
+- Line-number toolbar toggle and View menu toggle, off by default
+- Open-files sidebar with toolbar toggle and Option-Command-S shortcut
+- Sidebar defaults off with one document and on with multiple documents
+- Sidebar sorting by filename or document open time
+- Multi-select sidebar file coloring with basic contrasting color pairs
+- Sidebar colors and open times retained through session restoration
+- Dark, Light, and Custom themes
+- Fira Code default with monospaced system-font fallback
+- Word wrap enabled by default
+- Status bar with words, characters, saved state, lines, cursor location, selection counts, file size, and encoding
+- First window opens at approximately 60 percent of the available screen
+- The most recently used window size is remembered
+- The most recently used save directory is remembered
+- Open documents are remembered and restored on the next launch
+- A new blank document is created only when no document was restored or requested
+- Recovery copies for modified saved and unsaved documents
+- Configurable recovery interval, enabled at five minutes by default
+- Recovery never overwrites the original document
+- Duke-blue, white, and gold application icon
+- Optional Vim keyboard mode toggled with Shift-Command-V or the toolbar button
+- Vim Normal, Insert, Visual, Visual Line, and Visual Block modes
+- Vim mode indicator in the status bar
+- Vim-style `:` command entry for `:w`, `:q`, `:wq`, and `:q!`
+- Native multi-page Help window with App & Shortcuts, Outline Mode, and Vim Keys pages
+- Hierarchical outline mode with automatic numbering, indent/outdent, and configurable spacing
+
+## Outline mode
+
+Use Command-L or the Outline toolbar button to start or stop Outline mode. Starting Outline mode converts the current line into a numbered outline heading. While the mode is active, Return on an outline heading creates the next sibling heading automatically
+
+Outline numbering is stored as literal plain text
+
+```text
+1. first
+1.1 child
+1.1.1 grandchild
+2. second
+```
+
+Use Command-I to indent the current heading and its descendants one level. Use Command-U to outdent the current heading and its descendants one level. Later headings in the same outline are renumbered automatically. Ordinary body-text lines are left unchanged
+
+Settings includes two app-wide outline preferences
+
+- Indent outline sublevels - off by default; when enabled, nested levels receive four leading spaces per level
+- Blank line between outline items - on by default
+
+Clicking an existing outline heading does not enable Outline mode. The mode is enabled only with Command-L, the Outline menu, or the toolbar button
+
+## Printing
+
+Use File -> Print or Command-P. Printing uses the standard macOS Print panel, including normal printer selection, PDF output, page ranges, orientation, and other system print options
+
+## Vim mode
+
+Vim mode is off by default. Use Shift-Command-V, the Vim toolbar button, or View -> Enable Vim Mode to toggle it for the current editor window. Disabling Vim mode returns the editor to normal macOS text-editing behavior
+
+Implemented Normal-mode commands include
+
+```text
+h j k l
+0 $ H M L [[ ]]
+i a I A o O
+u Ctrl-R Esc
+x X yy dd p P
+gg G nG
+d$ dG y$ yG
+=
+[count] with common motions and operators, including 3dd, 5j, 2yy, and 4p
+```
+
+Visual support includes character Visual with `v`, line Visual with `V`, and block Visual with `Ctrl-V`. Delete, yank, format, paste, movement, counts, and mode switching are supported in the implemented Visual modes
+
+Yanks and deletes are mirrored to the macOS system clipboard. Text copied in another application can therefore be pasted with Vim `p` or `P`. The editor retains linewise and blockwise register metadata while its own clipboard entry remains current
+
+Press `:` in Normal mode to open the command field in the status bar. Version 1.5 supports
+
+```text
+:w
+:q
+:wq
+:q!
+```
+
+`:q` applies only to the current document/window/tab and uses the normal unsaved-document prompt. `:q!` closes that document without saving
+
+`gg=G` and other `=` ranges provide conservative brace-based reindentation for supported brace-delimited source formats, including Swift, C/C++, Java, JavaScript/TypeScript, Go, Rust, JSON, Objective-C, and Perl. This is an indentation engine, not a language-specific source formatter such as `swift-format` or `perltidy`
+
+Search commands `/`, `n`, and `N` are intentionally deferred to a later version. Vim mode is deliberately a focused implementation of the commonly used command set rather than a complete Vim emulator
+
+
+## Help
+
+Use Help -> Markdown Editor Help to open the native Help window. The left sidebar provides separate pages and is designed to accept additional pages later
+
+Current pages
+
+- App & Shortcuts - application features, keyboard shortcuts, toolbar controls, sidebar, recovery, appearance, links, and status-bar information
+- Outline Mode - numbering, automatic continuation, indent/outdent, body text, and outline settings
+- Vim Keys - implemented Vim modes, motions, editing commands, counts, Visual modes, clipboard behavior, and `:` commands
+
+The Help menu also contains direct entries for Outline Mode, Vim Keys, and App & Keyboard Shortcuts
+
+## Open-files sidebar
+
+Use the sidebar toolbar button or Option-Command-S to toggle the open-files sidebar
+
+The sidebar
+
+- Uses alphabetical order by default
+- Can switch to Open Time order with the popup at the top
+- Lists every currently open document
+- Single-clicks activate an open document
+- Supports Command-click and Shift-click multiple selection
+- Supports right-click -> Color for one or several selected documents
+- Offers None, Blue, Green, Yellow, Orange, Red, and Purple labels
+- Uses contrasting foreground/background colors for each label
+
+The automatic visibility rule applies until you manually toggle the sidebar in that window. A new application session starts again with the normal automatic rule
+
+## Recovery behavior
+
+Recovery copies and the open-document session are stored under
+
+```text
+~/Library/Application Support/Markdown Editor/
+```
+
+The recovery system
+
+- Periodically writes modified document contents to separate JSON recovery files
+- Includes documents that have never been named or saved
+- Keeps the original saved file untouched until Save is explicitly used
+- Reopens clean named documents from their original paths
+- Reopens modified named documents from the original path and overlays the recovered text as unsaved changes
+- Recreates unsaved documents from recovery data
+- Remembers sidebar color and document open time for session restoration
+- Removes obsolete recovery copies after a document is saved or removed from the remembered session
+
+The interval can be changed from 1 to 120 minutes in Settings. Recovery copies can also be disabled
+
+## Supported text files
+
+```text
+.md .markdown .txt
+.swift
+.sh .bash .zsh
+.pl .pm .py .rb
+.js .mjs .ts
+.json .yaml .yml .toml .ini .conf
+.log .csv .tsv
+.html .css .xml .sql
+.c .h .cc .cpp .hpp .objc .mm
+.java .go .rs
+```
+
+It also recognizes common extensionless text files such as `README`, `LICENSE`, `Makefile`, `Dockerfile`, `Brewfile`, and `Gemfile`
+
+Markdown styling is intentionally applied only to `.md`, `.markdown`, and new unsaved documents. Other text formats remain visually plain, although bare URLs remain clickable with Command-click
+
+## Application icon
+
+The editable vector source is
+
+```text
+Resources/AppIcon.svg
+```
+
+The build script converts `Resources/AppIcon-1024.png` into a complete macOS `.icns` file using `sips` and `iconutil`
+
+## Planned later
+
+- Rendered Markdown preview with toolbar and keyboard switching
+- Remembering precise tab groups and window positions
+- Optional syntax highlighting for programming languages
+- Recovery-management interface
+- Optional spell checking

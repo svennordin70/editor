@@ -1,0 +1,426 @@
+// Markdown Editor 1.5
+
+import AppKit
+
+enum SidebarSortOrder: String, CaseIterable {
+  case alphabetical
+  case openTime
+
+  var displayName: String {
+    switch self {
+    case .alphabetical:
+      return "Alphabetical"
+    case .openTime:
+      return "Open Time"
+    }
+  }
+}
+
+enum SidebarDocumentColor: String, CaseIterable {
+  case none
+  case blue
+  case green
+  case yellow
+  case orange
+  case red
+  case purple
+
+  var displayName: String {
+    rawValue.capitalized
+  }
+
+  var backgroundColor: NSColor {
+    switch self {
+    case .none:
+      return .clear
+    case .blue:
+      return NSColor(calibratedRed: 0.03, green: 0.27, blue: 0.57, alpha: 0.92)
+    case .green:
+      return NSColor(calibratedRed: 0.12, green: 0.45, blue: 0.22, alpha: 0.92)
+    case .yellow:
+      return NSColor(calibratedRed: 1.00, green: 0.82, blue: 0.25, alpha: 0.96)
+    case .orange:
+      return NSColor(calibratedRed: 0.90, green: 0.32, blue: 0.04, alpha: 0.94)
+    case .red:
+      return NSColor(calibratedRed: 0.67, green: 0.08, blue: 0.10, alpha: 0.94)
+    case .purple:
+      return NSColor(calibratedRed: 0.40, green: 0.10, blue: 0.57, alpha: 0.94)
+    }
+  }
+
+  var foregroundColor: NSColor {
+    switch self {
+    case .none:
+      return .labelColor
+    case .yellow:
+      return .black
+    case .blue, .green, .orange, .red, .purple:
+      return .white
+    }
+  }
+}
+
+final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewDataSource,
+  NSOutlineViewDelegate, NSMenuDelegate
+{
+  private let outlineView = NSOutlineView()
+  private let scrollView = NSScrollView()
+  private let sortButton = NSPopUpButton(frame: .zero, pullsDown: false)
+  private let contextMenu = NSMenu(title: "Open File")
+  private var documents: [MarkdownDocument] = []
+
+  var currentDocumentProvider: (() -> MarkdownDocument?)?
+
+  override func loadView() {
+    let rootView = NSView()
+    view = rootView
+
+    configureHeader(in: rootView)
+    configureOutlineView(in: rootView)
+    configureContextMenu()
+    reloadDocuments()
+  }
+
+  func reloadDocuments() {
+    guard isViewLoaded else {
+      return
+    }
+
+    let selectedIdentifiers = selectedDocuments().map(\.recoveryIdentifier)
+    documents = sortedDocuments()
+    outlineView.reloadData()
+
+    let selectedIndexes = IndexSet(
+      documents.enumerated().compactMap { index, document in
+        selectedIdentifiers.contains(document.recoveryIdentifier) ? index : nil
+      })
+    outlineView.selectRowIndexes(selectedIndexes, byExtendingSelection: false)
+    updateSortButtonSelection()
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView,
+    numberOfChildrenOfItem item: Any?
+  ) -> Int {
+    item == nil ? documents.count : 0
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView,
+    child index: Int,
+    ofItem item: Any?
+  ) -> Any {
+    documents[index]
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+    false
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView,
+    viewFor tableColumn: NSTableColumn?,
+    item: Any
+  ) -> NSView? {
+    guard let document = item as? MarkdownDocument else {
+      return nil
+    }
+
+    let identifier = NSUserInterfaceItemIdentifier("OpenDocumentCell")
+    let cell: OpenDocumentCellView
+    if let reused = outlineView.makeView(withIdentifier: identifier, owner: self)
+      as? OpenDocumentCellView
+    {
+      cell = reused
+    } else {
+      cell = OpenDocumentCellView(frame: .zero)
+      cell.identifier = identifier
+    }
+
+    cell.configure(
+      document: document,
+      isCurrent: document === currentDocumentProvider?()
+    )
+    return cell
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+    let rowView = OpenDocumentRowView(frame: .zero)
+    if let document = item as? MarkdownDocument {
+      rowView.documentColor = document.sidebarColor
+    }
+    return rowView
+  }
+
+  func outlineViewSelectionDidChange(_ notification: Notification) {
+    let selected = selectedDocuments()
+    guard selected.count == 1,
+      let document = selected.first
+    else {
+      return
+    }
+
+    let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+    guard !modifiers.contains(.command), !modifiers.contains(.shift) else {
+      return
+    }
+
+    activate(document: document)
+  }
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    guard menu === contextMenu else {
+      return
+    }
+
+    let clickedRow = outlineView.clickedRow
+    if clickedRow >= 0, !outlineView.selectedRowIndexes.contains(clickedRow) {
+      outlineView.selectRowIndexes(IndexSet(integer: clickedRow), byExtendingSelection: false)
+    }
+  }
+
+  private func configureHeader(in rootView: NSView) {
+    let titleLabel = NSTextField(labelWithString: "Open Files")
+    titleLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    titleLabel.textColor = .secondaryLabelColor
+    titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+    sortButton.removeAllItems()
+    for order in SidebarSortOrder.allCases {
+      sortButton.addItem(withTitle: order.displayName)
+      sortButton.lastItem?.representedObject = order.rawValue
+    }
+    sortButton.controlSize = .small
+    sortButton.font = NSFont.systemFont(ofSize: 11)
+    sortButton.target = self
+    sortButton.action = #selector(sortOrderChanged(_:))
+    sortButton.translatesAutoresizingMaskIntoConstraints = false
+    updateSortButtonSelection()
+
+    rootView.addSubview(titleLabel)
+    rootView.addSubview(sortButton)
+
+    NSLayoutConstraint.activate([
+      titleLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 10),
+      titleLabel.trailingAnchor.constraint(
+        lessThanOrEqualTo: sortButton.leadingAnchor, constant: -6),
+      titleLabel.centerYAnchor.constraint(equalTo: sortButton.centerYAnchor),
+
+      sortButton.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 7),
+      sortButton.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -8),
+      sortButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 104),
+    ])
+  }
+
+  private func configureOutlineView(in rootView: NSView) {
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("OpenDocuments"))
+    column.resizingMask = .autoresizingMask
+    outlineView.addTableColumn(column)
+    outlineView.outlineTableColumn = column
+    outlineView.headerView = nil
+    outlineView.rowSizeStyle = .small
+    outlineView.selectionHighlightStyle = .regular
+    outlineView.allowsEmptySelection = true
+    outlineView.allowsMultipleSelection = true
+    outlineView.allowsColumnResizing = false
+    outlineView.allowsColumnReordering = false
+    outlineView.indentationPerLevel = 12
+    outlineView.dataSource = self
+    outlineView.delegate = self
+
+    scrollView.documentView = outlineView
+    scrollView.hasVerticalScroller = true
+    scrollView.hasHorizontalScroller = false
+    scrollView.autohidesScrollers = true
+    scrollView.borderType = .noBorder
+    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    rootView.addSubview(scrollView)
+
+    NSLayoutConstraint.activate([
+      scrollView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+      scrollView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+      scrollView.topAnchor.constraint(equalTo: sortButton.bottomAnchor, constant: 7),
+      scrollView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+    ])
+  }
+
+  private func configureContextMenu() {
+    contextMenu.delegate = self
+
+    let colorItem = NSMenuItem(title: "Color", action: nil, keyEquivalent: "")
+    let colorMenu = NSMenu(title: "Color")
+    for color in SidebarDocumentColor.allCases {
+      let item = NSMenuItem(
+        title: color.displayName,
+        action: #selector(applyDocumentColor(_:)),
+        keyEquivalent: ""
+      )
+      item.target = self
+      item.representedObject = color.rawValue
+      colorMenu.addItem(item)
+    }
+    colorItem.submenu = colorMenu
+    contextMenu.addItem(colorItem)
+    outlineView.menu = contextMenu
+  }
+
+  @objc private func sortOrderChanged(_ sender: NSPopUpButton) {
+    guard let rawValue = sender.selectedItem?.representedObject as? String,
+      let order = SidebarSortOrder(rawValue: rawValue)
+    else {
+      return
+    }
+
+    AppSettings.shared.sidebarSortOrder = order
+  }
+
+  @objc private func applyDocumentColor(_ sender: NSMenuItem) {
+    guard let rawValue = sender.representedObject as? String,
+      let color = SidebarDocumentColor(rawValue: rawValue)
+    else {
+      return
+    }
+
+    let selected = selectedDocuments()
+    guard !selected.isEmpty else {
+      return
+    }
+
+    for document in selected {
+      document.setSidebarColor(color)
+    }
+
+    let rows = outlineView.selectedRowIndexes
+    outlineView.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0))
+  }
+
+  private func sortedDocuments() -> [MarkdownDocument] {
+    let openDocuments = NSDocumentController.shared.documents.compactMap { $0 as? MarkdownDocument }
+    switch AppSettings.shared.sidebarSortOrder {
+    case .alphabetical:
+      return openDocuments.sorted { first, second in
+        let comparison = first.sidebarDisplayName.localizedCaseInsensitiveCompare(
+          second.sidebarDisplayName
+        )
+        if comparison == .orderedSame {
+          return first.openedAt < second.openedAt
+        }
+        return comparison == .orderedAscending
+      }
+    case .openTime:
+      return openDocuments.sorted { first, second in
+        if first.openedAt == second.openedAt {
+          return first.sidebarDisplayName.localizedCaseInsensitiveCompare(second.sidebarDisplayName)
+            == .orderedAscending
+        }
+        return first.openedAt < second.openedAt
+      }
+    }
+  }
+
+  private func selectedDocuments() -> [MarkdownDocument] {
+    outlineView.selectedRowIndexes.compactMap { index in
+      guard documents.indices.contains(index) else {
+        return nil
+      }
+      return documents[index]
+    }
+  }
+
+  private func activate(document: MarkdownDocument) {
+    let controller = document.ensureEditorWindowController()
+    controller.showWindow(nil)
+    controller.window?.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  private func updateSortButtonSelection() {
+    guard isViewLoaded else {
+      return
+    }
+
+    let rawValue = AppSettings.shared.sidebarSortOrder.rawValue
+    if let index = sortButton.itemArray.firstIndex(where: {
+      ($0.representedObject as? String) == rawValue
+    }) {
+      sortButton.selectItem(at: index)
+    }
+  }
+}
+
+private final class OpenDocumentCellView: NSTableCellView {
+  private let iconView = NSImageView()
+  private let nameField = NSTextField(labelWithString: "")
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    configureLayout()
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func configure(document: MarkdownDocument, isCurrent: Bool) {
+    nameField.stringValue = document.sidebarDisplayName
+    nameField.textColor = document.sidebarColor.foregroundColor
+    nameField.font = NSFont.systemFont(
+      ofSize: 12,
+      weight: isCurrent ? .semibold : .regular
+    )
+    toolTip = document.fileURL?.path ?? document.sidebarDisplayName
+
+    let symbolName = document.usesMarkdownHighlighting ? "doc.richtext" : "doc.text"
+    iconView.image = NSImage(
+      systemSymbolName: symbolName,
+      accessibilityDescription: document.sidebarDisplayName
+    )
+    iconView.contentTintColor = document.sidebarColor.foregroundColor
+  }
+
+  private func configureLayout() {
+    iconView.translatesAutoresizingMaskIntoConstraints = false
+    iconView.imageScaling = .scaleProportionallyDown
+    nameField.translatesAutoresizingMaskIntoConstraints = false
+    nameField.lineBreakMode = .byTruncatingMiddle
+    nameField.maximumNumberOfLines = 1
+
+    addSubview(iconView)
+    addSubview(nameField)
+
+    NSLayoutConstraint.activate([
+      iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+      iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+      iconView.widthAnchor.constraint(equalToConstant: 15),
+      iconView.heightAnchor.constraint(equalToConstant: 15),
+
+      nameField.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
+      nameField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+      nameField.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+  }
+}
+
+private final class OpenDocumentRowView: NSTableRowView {
+  var documentColor: SidebarDocumentColor = .none
+
+  override func drawBackground(in dirtyRect: NSRect) {
+    if documentColor == .none {
+      super.drawBackground(in: dirtyRect)
+      return
+    }
+
+    documentColor.backgroundColor.setFill()
+    NSBezierPath(rect: bounds).fill()
+  }
+
+  override func drawSelection(in dirtyRect: NSRect) {
+    guard selectionHighlightStyle != .none else {
+      return
+    }
+
+    let selectionColor = NSColor.controlAccentColor.withAlphaComponent(0.34)
+    selectionColor.setFill()
+    NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 4, yRadius: 4).fill()
+  }
+}
