@@ -1,4 +1,4 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import AppKit
 

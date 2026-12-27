@@ -1,4 +1,4 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import AppKit
 
@@ -247,7 +247,7 @@ final class RecoveryManager: @unchecked Sendable {
       try encodedData(manifest).write(to: manifestURL, options: .atomic)
       removeOrphanedRecoveryFiles(retaining: retainedRecoveryFiles)
     } catch {
-      NSLog("Markdown Editor recovery save failed: %@", error.localizedDescription)
+      NSLog("%@ recovery save failed: %@", AppConstants.applicationName, error.localizedDescription)
     }
   }
 
@@ -282,7 +282,8 @@ final class RecoveryManager: @unchecked Sendable {
 
   private var applicationSupportURL: URL {
     let baseURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    return baseURL.appendingPathComponent(AppConstants.applicationName, isDirectory: true)
+    return baseURL.appendingPathComponent(
+      AppConstants.applicationSupportDirectoryName, isDirectory: true)
   }
 
   private var recoveryDirectoryURL: URL {

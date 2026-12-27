@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Markdown Editor 1.5
+# Vidar Editor
 
 set -euo pipefail
 
-APP_NAME="Markdown Editor"
-EXECUTABLE_NAME="MarkdownEditor"
-CONFIGURATION="${CONFIGURATION:-release}"
 PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
+INFO_PLIST="$PROJECT_ROOT/Resources/Info.plist"
+APP_NAME="$(/usr/bin/plutil -extract CFBundleName raw -o - "$INFO_PLIST")"
+EXECUTABLE_NAME="$(/usr/bin/plutil -extract CFBundleExecutable raw -o - "$INFO_PLIST")"
+VERSION="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$INFO_PLIST")"
+CONFIGURATION="${CONFIGURATION:-release}"
 DIST_DIR="$PROJECT_ROOT/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
@@ -18,7 +20,7 @@ GENERATED_ICON="$PROJECT_ROOT/.build/AppIcon.icns"
 
 cd "$PROJECT_ROOT"
 
-printf 'Building %s 1.5 (%s)...\n' "$APP_NAME" "$CONFIGURATION"
+printf 'Building %s %s (%s)...\n' "$APP_NAME" "$VERSION" "$CONFIGURATION"
 swift build --configuration "$CONFIGURATION"
 
 BIN_DIR="$(swift build --configuration "$CONFIGURATION" --show-bin-path)"
@@ -63,7 +65,7 @@ iconutil -c icns "$ICONSET_DIR" -o "$GENERATED_ICON"
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BINARY" "$MACOS_DIR/$EXECUTABLE_NAME"
-cp "$PROJECT_ROOT/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
+cp "$INFO_PLIST" "$CONTENTS_DIR/Info.plist"
 cp "$ICON_SOURCE" "$RESOURCES_DIR/AppIcon-1024.png"
 cp "$GENERATED_ICON" "$RESOURCES_DIR/AppIcon.icns"
 chmod 755 "$MACOS_DIR/$EXECUTABLE_NAME"

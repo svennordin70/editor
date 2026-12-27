@@ -1,6 +1,10 @@
-# Markdown Editor 1.5
+# Vidar Editor 1.6
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
+
+## Upgrading from Markdown Editor 1.5
+
+Quit the old app before opening Vidar Editor. Both use the same preferences, window settings, toolbar configuration and recovery folder. No file migration is needed. Avoid running both versions at once because they share one session manifest.
 
 ## Build
 
@@ -18,7 +22,7 @@ Build and create the application bundle
 Launch it
 
 ```bash
-open "dist/Markdown Editor.app"
+open "dist/Vidar Editor.app"
 ```
 
 Other commands
@@ -29,6 +33,8 @@ make run
 make test
 make clean
 ```
+
+The app still targets macOS 13 or later. Use a Swift 6 toolchain to run the tests, which include Swift Testing suites. On macOS, `swift test` also exercises 1,500 sidebar actions across 15 documents, plus multi-selection and stale rows after closing a document.
 
 ## Current features
 
@@ -121,7 +127,7 @@ Visual support includes character Visual with `v`, line Visual with `V`, and blo
 
 Yanks and deletes are mirrored to the macOS system clipboard. Text copied in another application can therefore be pasted with Vim `p` or `P`. The editor retains linewise and blockwise register metadata while its own clipboard entry remains current
 
-Press `:` in Normal mode to open the command field in the status bar. Version 1.5 supports
+Press `:` in Normal mode to open the command field in the status bar. Supported commands include
 
 ```text
 :w
@@ -139,7 +145,7 @@ Search commands `/`, `n`, and `N` are intentionally deferred to a later version.
 
 ## Help
 
-Use Help -> Markdown Editor Help to open the native Help window. The left sidebar provides separate pages and is designed to accept additional pages later
+Use Help → Vidar Editor Help to open the native Help window. The left sidebar provides separate pages and is designed to accept additional pages later
 
 Current pages
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6
+
+- Renamed the app to Vidar Editor. Existing preferences, toolbar settings and recovery data stay in their original locations.
+- Fixed a stack overflow when switching files from the Open Files sidebar. Restoring a selection can no longer activate another tab.
+- Avoided rebuilding the document list on focus changes and repeatedly updating unchanged window titles, file URLs and save indicators.
+- Combined repeated document-list updates and retained multiple selections for color operations.
+- Added macOS sidebar tests for circular navigation, multiple selection and closed documents.
+
 ## 1.5
 
 - Added File -> Print and Command-P using the native macOS Print panel

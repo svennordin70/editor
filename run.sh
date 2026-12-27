@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Markdown Editor 1.3
+# Vidar Editor
 
 set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$PROJECT_ROOT"
-exec swift run MarkdownEditor
+exec swift run VidarEditor

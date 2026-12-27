@@ -1,8 +1,8 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import AppKit
 
-// Markdown Editor owns document/session restoration through RecoveryManager.
+// Vidar Editor owns document/session restoration through RecoveryManager.
 // Disable AppKit Resume for this app so the same documents are not restored twice.
 UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
 

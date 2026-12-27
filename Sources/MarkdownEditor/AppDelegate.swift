@@ -1,4 +1,4 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import AppKit
 import UniformTypeIdentifiers
@@ -417,7 +417,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
 
         if let error {
-          NSLog("Markdown Editor session restore failed: %@", error.localizedDescription)
+          NSLog(
+            "%@ session restore failed: %@", AppConstants.applicationName,
+            error.localizedDescription)
           continueRestoring()
           return
         }
@@ -444,7 +446,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
       finishRestoring(document: document, plan: plan)
     } catch {
-      NSLog("Markdown Editor untitled restore failed: %@", error.localizedDescription)
+      NSLog(
+        "%@ untitled restore failed: %@", AppConstants.applicationName, error.localizedDescription)
     }
 
     continueRestoring()
@@ -463,7 +466,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     do {
       try show(document: document, sender: nil)
     } catch {
-      NSLog("Markdown Editor restored window failed: %@", error.localizedDescription)
+      NSLog(
+        "%@ restored window failed: %@", AppConstants.applicationName, error.localizedDescription)
     }
   }
 
@@ -484,7 +488,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         domain: "MarkdownEditor",
         code: 2,
         userInfo: [
-          NSLocalizedDescriptionKey: "Markdown Editor received an unsupported document class."
+          NSLocalizedDescriptionKey:
+            "\(AppConstants.applicationName) received an unsupported document class."
         ]
       )
     }
@@ -497,7 +502,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
       domain: "MarkdownEditor",
       code: 1,
       userInfo: [
-        NSLocalizedDescriptionKey: "Markdown Editor could not create a document window."
+        NSLocalizedDescriptionKey:
+          "\(AppConstants.applicationName) could not create a document window."
       ]
     )
   }

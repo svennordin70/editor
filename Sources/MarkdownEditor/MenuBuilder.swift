@@ -1,4 +1,4 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import AppKit
 
@@ -277,7 +277,9 @@ final class MenuBuilder {
     let root = NSMenuItem()
     let menu = NSMenu(title: "Help")
     menu.addItem(
-      item("Markdown Editor Help", action: #selector(AppDelegate.showHelp(_:)), target: appDelegate)
+      item(
+        "\(AppConstants.applicationName) Help", action: #selector(AppDelegate.showHelp(_:)),
+        target: appDelegate)
     )
     menu.addItem(.separator())
     menu.addItem(

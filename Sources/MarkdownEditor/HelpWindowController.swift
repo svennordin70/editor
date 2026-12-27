@@ -1,4 +1,4 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import AppKit
 
@@ -35,7 +35,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     )
 
     super.init(window: window)
-    window.title = "Markdown Editor Help"
+    window.title = "\(AppConstants.applicationName) Help"
     window.isReleasedWhenClosed = false
     window.contentMinSize = NSSize(width: 640, height: 430)
     configureContent()
@@ -316,7 +316,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
 
     builder.heading("Visual mode")
     builder.paragraph(
-      "Character, line, and block Visual modes support implemented movement commands, counts, delete, yank, paste, and = formatting. Yanks and deletes use the macOS system clipboard so text can move between Markdown Editor and other applications."
+      "Character, line, and block Visual modes support implemented movement commands, counts, delete, yank, paste, and = formatting. Yanks and deletes use the macOS system clipboard so text can move between \(AppConstants.applicationName) and other applications."
     )
 
     builder.heading("Colon commands")
@@ -379,7 +379,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     let builder = HelpTextBuilder()
     builder.title("App & Keyboard Shortcuts")
     builder.paragraph(
-      "Markdown Editor is a native UTF-8 Markdown and plain-text editor for macOS. It supports Markdown files, common source-code and script formats, multiple documents, recovery copies, and optional Vim keyboard behavior."
+      "\(AppConstants.applicationName) is a native UTF-8 Markdown and plain-text editor for macOS. It supports Markdown files, common source-code and script formats, multiple documents, recovery copies, and optional Vim keyboard behavior."
     )
 
     builder.heading("File")
@@ -391,7 +391,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
       ("⇧⌘S", "Save As"),
       ("⌘P", "Print using the standard macOS Print panel"),
       ("⌘W", "Close current document/window/tab"),
-      ("⌘Q", "Quit Markdown Editor"),
+      ("⌘Q", "Quit \(AppConstants.applicationName)"),
     ])
 
     builder.heading("Editing")

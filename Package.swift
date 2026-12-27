@@ -1,5 +1,5 @@
 // swift-tools-version: 5.9
-// Markdown Editor 1.5
+// Vidar Editor
 
 import PackageDescription
 
@@ -41,24 +41,24 @@ var targets: [Target] = [
 
 #if os(macOS)
   products.append(
-    .executable(name: "MarkdownEditor", targets: ["MarkdownEditor"])
+    .executable(name: "VidarEditor", targets: ["VidarEditor"])
   )
 
   targets.insert(
     .executableTarget(
-      name: "MarkdownEditor",
+      name: "VidarEditor",
       dependencies: ["MarkdownCore", "VimCore", "OutlineCore"],
       path: "Sources/MarkdownEditor"
     ),
     at: 2
   )
   targets.append(
-    .testTarget(name: "SidebarTests", dependencies: ["MarkdownEditor"])
+    .testTarget(name: "SidebarTests", dependencies: ["VidarEditor"])
   )
 #endif
 
 let package = Package(
-  name: "MarkdownEditor",
+  name: "VidarEditor",
   platforms: [
     .macOS(.v13)
   ],

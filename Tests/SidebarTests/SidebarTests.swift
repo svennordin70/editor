@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import MarkdownEditor
+@testable import VidarEditor
 
 // Exercise the real NSOutlineView notifications and actions. Replace only
 // the last step (ordering a window) to avoid stealing focus from the user.

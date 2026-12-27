@@ -1,11 +1,14 @@
-// Markdown Editor 1.5
+// Vidar Editor
 
 import Foundation
 import UniformTypeIdentifiers
 
 struct AppConstants {
-  static let applicationName = "Markdown Editor"
-  static let version = "1.5"
+  static let applicationName = "Vidar Editor"
+  static let version = "1.6"
+
+  // Keep the existing session and recovery files accessible across renames.
+  static let applicationSupportDirectoryName = "Markdown Editor"
   static let documentType = "com.local.markdown-editor.text"
   static let tabbingIdentifier = "com.local.MarkdownEditor.documents"
   static let settingsChangedNotification = Notification.Name("MarkdownEditorSettingsChanged")

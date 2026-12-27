@@ -1,4 +1,4 @@
-# Markdown Editor 1.5 architecture
+# Vidar Editor 1.6 architecture
 
 ## 1.5 outline and printing additions
 
@@ -92,7 +92,7 @@ Vim mode is off by default and is local to each editor window. Disabling it remo
 
 `HelpWindowController` owns a native resizable Help window with a persistent left-side page list and a scrollable rich-text content area
 
-Version 1.5 provides three pages
+The Help window provides three pages
 
 - App & Shortcuts
 - Outline Mode
@@ -113,7 +113,11 @@ The sidebar
 - Applies a predefined foreground/background label color to all selected documents through the context menu
 - Uses an automatic visibility rule based on the open-document count unless the user manually toggles that window's sidebar
 
-Open-document and sidebar-setting notifications keep every document window synchronized
+Document and sort notifications update the list. Multiple opens or color changes in one turn of the main queue share one notification. Save As changes also invalidate the list. Window activation only synchronizes the current row, preserving multi-selection.
+
+AppKit posts selection notifications even when code restores a selection. In 1.5, a previous click in another tab could cause that tab to activate a third tab during its own activation, eventually looping until the main thread exhausted its stack. Only an explicit sidebar action can now order a window. It checks that the document is still open and uses its existing window controller.
+
+When checking for regressions, open 15 files, alternate A → B → A, then cycle through the full list and return via the tab bar. Sort, color several rows, close a file and use Save As. Each unmodified click should switch exactly once. Refreshing or coloring the list should leave the current window in front.
 
 ## Plain-text and Markdown modes
 
@@ -122,6 +126,8 @@ All documents use the same UTF-8 data model
 `MarkdownHighlighter.markdownStylesEnabled` is enabled for new documents and files ending in `.md` or `.markdown`. Other supported text files receive base text styling and clickable URL attributes without Markdown heading, list, quote, or code styling
 
 ## Session restoration
+
+The app bundle and executable use the Vidar Editor name. The bundle identifier, document types, toolbar identifiers and application support directory retain their original values. Existing preferences, file associations and recovery data stay in place.
 
 `RecoveryManager` stores a manifest at
 
@@ -186,7 +192,7 @@ A rendered preview can be added without changing the document model
 
 ## Session restoration ownership (0.8)
 
-Markdown Editor deliberately uses one restoration system only: `RecoveryManager`.
+`RecoveryManager` owns session restoration in Vidar Editor.
 AppKit Resume is disabled for this application and editor windows are marked
 non-restorable. This prevents `NSDocumentController` from recreating windows
 that `RecoveryManager` has already restored. Recovery identifiers remain the

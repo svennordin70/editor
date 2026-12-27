@@ -5,9 +5,9 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Markdown Editor</string>
+  <string>Vidar Editor</string>
   <key>CFBundleExecutable</key>
-  <string>MarkdownEditor</string>
+  <string>VidarEditor</string>
   <key>CFBundleIdentifier</key>
   <string>com.local.MarkdownEditor</string>
   <key>CFBundleIconFile</key>
@@ -15,13 +15,13 @@
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Markdown Editor</string>
+  <string>Vidar Editor</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.5</string>
+  <string>1.6</string>
   <key>CFBundleVersion</key>
-  <string>15</string>
+  <string>16</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
@@ -116,7 +116,7 @@
         <string>public.plain-text</string>
       </array>
       <key>UTTypeDescription</key>
-      <string>Markdown Editor Text Document</string>
+      <string>Vidar Editor Text Document</string>
       <key>UTTypeIdentifier</key>
       <string>com.local.markdown-editor.text</string>
       <key>UTTypeTagSpecification</key>
