@@ -106,7 +106,7 @@ final class EditorTextView: NSTextView {
     return
       objects
       .map { $0 as URL }
-      .filter(AppConstants.isSupportedDocumentURL)
+      .filter { AppConstants.isSupportedDocumentURL($0) || AppConstants.isProjectDirectory($0) }
   }
 
   private func link(at event: NSEvent) -> URL? {

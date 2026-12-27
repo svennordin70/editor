@@ -1,10 +1,10 @@
-# Vidar Editor 2.0.2
+# Vidar Editor 2.1
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
 
-## First launch of 2.0
+## Upgrading to 2.1
 
-Save your work and quit the previous version first. Vidar 2.0 starts with a clean window layout and leaves the 1.x session and recovery files untouched. It keeps the existing preferences and toolbar configuration. Avoid running both versions at once.
+Save your work and quit the previous version first. Vidar 2.1 reads the existing 2.0 window layout and recovery copies. It leaves the 1.x session untouched. It keeps the existing preferences and toolbar configuration. Avoid running both versions at once.
 
 ## Windows and tabs
 
@@ -15,6 +15,7 @@ Use several independent windows in one copy of Vidar. Each can contain any combi
 | ⌘N or ⌘T | Add a blank tab to the active editor window |
 | ⇧⌘N | Create a separate window |
 | ⌘O | Open one or several files in this window |
+| ⇧⌘O | Browse a folder in a project window |
 | ⌘W | Close the current tab |
 | ⇧⌘W | Close this window and review unsaved changes |
 | ⌘Q | Quit and remember the remaining windows |
@@ -23,11 +24,33 @@ Use several independent windows in one copy of Vidar. Each can contain any combi
 
 Drag a tab to another window or out to the desktop. To move multiple tabs, select their rows in Open Files with ⌘ or ⇧ and right-click **Move to Window**. The menu offers other windows and a new window. Moving a tab preserves its text, undo history and editor state.
 
-Opening the same file again takes you to its existing tab. Finder and Dock opens use the most recent editor window. Files dropped onto an editor open there. Closing the last tab closes its window. Vidar stays running after the last window closes.
+Opening the same file again takes you to its existing tab. Finder and Dock opens of individual files use the most recent ordinary window or create one. Files dropped onto an editor open there. Closing the last tab closes an ordinary window. Vidar stays running after the last window closes.
+
+## Projects
+
+**File → Open Project Folder…** (⇧⌘O) opens a directory in its own window without writing anything to it. Selecting an open project again brings that window forward. Keep several projects and ordinary windows open together.
+
+**File → New Project…** lets you choose or create a directory and optionally enter a name. It creates one visible file called `project.vidar`. If the file already exists, use Open Project Folder to keep it. The blank template is valid JSON.
+
+```json
+{
+  "name" : ""
+}
+```
+
+An empty or missing name uses the folder name. Double-click the profile in Project Files to edit it as text. A malformed profile is left untouched. The folder determines membership, so you never need to maintain a list of filenames.
+
+- **Open Files** lists the current tabs, including any files you opened outside the folder. Click to switch. The existing color, sort and Move to Window commands work here.
+- **Project Files** lists directories first. Expand a directory to load it. A dot marks an open file. Double-click a text file to edit it or focus its existing tab anywhere in Vidar. Dimmed files open with their default app where possible. Executables, packages and unsupported links are revealed in Finder. Right-click any row for **Reveal in Finder**.
+- Collapse either section by clicking its heading. The eye toggles hidden files. A filename filter searches subfolders on demand and shows up to 500 matches with their relative folders. Clear the filter to return to the tree.
+- Changes to visible folders refresh automatically on supported volumes. Use the refresh arrow for a manual rescan, including after changes inside unexpanded folders during a filtered search.
+- New tabs start the first Save dialog in the project folder. You can still save anywhere. Moving or closing a tab never moves or deletes the underlying file.
+- **⌘W** closes the current tab. With no tabs the project stays open for browsing. **⇧⌘W** closes the whole window after reviewing unsaved changes. **File → Open Recent Project** restores its saved tabs, order, selection and sidebar settings.
+- Quit with a project open to restore it at launch. Vidar keeps session and recovery data on this Mac, separate from the profile.
 
 ## Build
 
-Extract 2.0.2 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
+Extract 2.1 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
 
 Requirements
 
@@ -57,7 +80,7 @@ make test
 make clean
 ```
 
-The app still targets macOS 13 or later. Use a Swift 6 toolchain to run the tests, which include Swift Testing suites. On macOS, `swift test` also exercises 1,500 sidebar actions across 15 documents, plus multi-selection, stale rows, independent sidebars and moves between real editor windows. The move test briefly opens test windows.
+The app still targets macOS 13 or later. Use a Swift 6 toolchain to run the tests, which include Swift Testing suites. On macOS, `swift test` also exercises 1,500 sidebar actions across 15 documents, plus multi-selection, stale rows, independent sidebars and moves between real editor windows. The move and project tests briefly open test windows.
 
 ## Current features
 
@@ -173,6 +196,7 @@ Use Help → Vidar Editor Help to open the native Help window. The left sidebar 
 Current pages
 
 - App & Shortcuts - application features, keyboard shortcuts, toolbar controls, sidebar, recovery, appearance, links, and status-bar information
+- Projects - folder setup, file browsing, saving and reopening
 - Outline Mode - numbering, automatic continuation, indent/outdent, body text, and outline settings
 - Vim Keys - implemented Vim modes, motions, editing commands, counts, Visual modes, clipboard behavior, and `:` commands
 
@@ -193,7 +217,7 @@ The sidebar
 - Offers None, Blue, Green, Yellow, Orange, Red, and Purple labels
 - Uses contrasting foreground/background colors for each label
 
-Each window remembers its sidebar width, sort order and manual visibility override. With no override, the sidebar opens when the window has two or more tabs. Changing the sort order leaves the tab bar alone.
+Each window remembers its sidebar width, sort order and manual visibility override. With no override, the sidebar opens in a project or when an ordinary window has two or more tabs. Changing the sort order leaves the tab bar alone.
 
 ## Recovery behavior
 
@@ -252,7 +276,7 @@ The build script converts `Resources/AppIcon-1024.png` into a complete macOS `.i
 ## Planned later
 
 - Rendered Markdown preview with toolbar and keyboard switching
-- Optional project folders with a visible project.vidar file
+- File and folder management in the project tree
 - Reopen Last Closed Window
 - Optional syntax highlighting for programming languages
 - Recovery-management interface

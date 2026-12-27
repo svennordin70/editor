@@ -88,6 +88,15 @@ final class MenuBuilder {
     let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
     recentItem.submenu = appDelegate?.recentDocumentsMenu
     menu.addItem(recentItem)
+    menu.addItem(.separator())
+    menu.addItem(item("New Project…", action: #selector(AppDelegate.newProject(_:)), target: appDelegate))
+    menu.addItem(
+      item(
+        "Open Project Folder…", action: #selector(AppDelegate.openProjectFolder(_:)), key: "o",
+        modifiers: [.command, .shift], target: appDelegate))
+    let projects = NSMenuItem(title: "Open Recent Project", action: nil, keyEquivalent: "")
+    projects.submenu = appDelegate?.recentProjectsMenu
+    menu.addItem(projects)
 
     menu.addItem(.separator())
     menu.addItem(

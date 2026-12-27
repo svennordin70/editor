@@ -67,7 +67,19 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
   private let contextMenu = NSMenu(title: "Open File")
   private let moveMenu = NSMenu(title: "Move to Window")
 
-  private var workspace: EditorWorkspace? { currentDocumentProvider?()?.workspace }
+  weak var projectWorkspace: EditorWorkspace?
+  var toggleSection: (() -> Void)?
+  private weak var sectionButton: NSButton?
+  private var workspace: EditorWorkspace? { projectWorkspace ?? currentDocumentProvider?()?.workspace }
+
+  func setExpanded(_ expanded: Bool) {
+    scrollView.isHidden = !expanded
+    sortButton.isHidden = !expanded
+    sectionButton?.title = expanded ? "▾ Open Files" : "▸ Open Files"
+    sectionButton?.setAccessibilityLabel(expanded ? "Collapse Open Files" : "Expand Open Files")
+  }
+
+  @objc private func toggleOpenSection(_ sender: Any?) { toggleSection?() }
   private var sortOrder: SidebarSortOrder { workspace?.settings.sortOrder ?? .alphabetical }
   private var documents: [MarkdownDocument] = []
 
@@ -102,7 +114,16 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     updateSortButtonSelection()
   }
 
-  // Each tab has its own sidebar. The last row clicked in this one may
+  // The project shares its list between tabs. Only the old and new rows
+  // need a weight change when the selected tab changes.
+  func updateCurrentDocument(from previous: MarkdownDocument?) {
+    guard isViewLoaded else { return }
+    let current = currentDocumentProvider?()
+    let rows = IndexSet(documents.indices.filter { documents[$0] === previous || documents[$0] === current })
+    if !rows.isEmpty { outlineView.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integer: 0)) }
+  }
+
+  // The last row clicked in a sidebar may
   // belong to a different tab. Keep multi-selections intact for coloring.
   func selectCurrentDocument() {
     guard isViewLoaded, outlineView.numberOfSelectedRows <= 1,
@@ -193,7 +214,7 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     let newItem = moveMenu.addItem(
       withTitle: "New Window", action: #selector(moveSelection(_:)), keyEquivalent: "")
     newItem.target = self
-    newItem.isEnabled = outlineView.numberOfSelectedRows < documents.count
+    newItem.isEnabled = projectWorkspace != nil || outlineView.numberOfSelectedRows < documents.count
   }
 
   @objc private func moveSelection(_ sender: NSMenuItem) {
@@ -220,14 +241,26 @@ final class OpenDocumentsSidebarViewController: NSViewController, NSOutlineViewD
     sortButton.translatesAutoresizingMaskIntoConstraints = false
     updateSortButtonSelection()
 
-    rootView.addSubview(titleLabel)
+    let heading: NSView
+    if toggleSection != nil {
+      let button = NSButton(title: "▾ Open Files", target: self, action: #selector(toggleOpenSection(_:)))
+      button.isBordered = false
+      button.font = titleLabel.font
+      button.translatesAutoresizingMaskIntoConstraints = false
+      button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      sectionButton = button
+      heading = button
+    } else {
+      heading = titleLabel
+    }
+    rootView.addSubview(heading)
     rootView.addSubview(sortButton)
 
     NSLayoutConstraint.activate([
-      titleLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 10),
-      titleLabel.trailingAnchor.constraint(
+      heading.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 10),
+      heading.trailingAnchor.constraint(
         lessThanOrEqualTo: sortButton.leadingAnchor, constant: -6),
-      titleLabel.centerYAnchor.constraint(equalTo: sortButton.centerYAnchor),
+      heading.centerYAnchor.constraint(equalTo: sortButton.centerYAnchor),
 
       sortButton.topAnchor.constraint(equalTo: rootView.topAnchor, constant: 7),
       sortButton.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -8),

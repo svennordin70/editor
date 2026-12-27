@@ -2,6 +2,7 @@
 
 import AppKit
 import UniformTypeIdentifiers
+import WorkspaceCore
 
 @objc(MarkdownDocument)
 final class MarkdownDocument: NSDocument {
@@ -224,7 +225,7 @@ final class MarkdownDocument: NSDocument {
     savePanel.isExtensionHidden = false
 
     if fileURL == nil {
-      if let directoryURL = workspace?.settings.saveDirectory ?? workspace?.settings.openDirectory {
+      if let directoryURL = workspace?.settings.defaultSaveDirectory {
         savePanel.directoryURL = directoryURL
       }
 

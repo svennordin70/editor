@@ -1,14 +1,23 @@
-# Vidar Editor 2.0.2 architecture
+# Vidar Editor 2.1 architecture
 
 ## Window ownership
 
 One process has one document registry. Each tab is still an NSDocument with its existing EditorWindowController, text view and undo manager. The native NSWindowTabGroup is authoritative for tab membership, visual order and selection. A single tab also works without a native group.
 
-- EditorWorkspace holds a stable ID, optional name, sidebar options and two directory URLs. Documents in the same window share it. No workspace file is required or written.
+- EditorWorkspace holds a stable ID, optional name, sidebar options and two directory URLs. Documents in the same window share it. Ordinary windows require no folder. A project adds optional folder settings.
 - WindowCoordinator explicitly appends new tabs, opens independent windows, focuses existing tabs and moves existing controllers. It observes native tab arrays and reconciles changes after dragging settles. Surviving native groups keep their identities. A detached group inherits preferences with a new ID and no name.
 - WindowCloseReview checks modified tabs with NSDocument before closing the group. It cancels the close if a reviewed tab was edited again.
 - AppDelegate serializes open requests behind restoration. A batch retains its destination if an existing tab gains focus partway through. Paths are resolved on open. Switching tabs does no path lookup.
 - WorkspaceCore contains the window and tab value types, membership rules, geometry handling, session normalization and atomic file store. It has no AppKit dependency.
+
+## Project windows in 2.1
+
+- ProjectFolder resolves the chosen directory. Only New Project creates a profile, using exclusive creation. The reader accepts an optional JSON name and ignores unknown fields. Invalid, linked and oversized profiles fall back to the folder name.
+- AppDelegate queues folder requests with file opens after session restoration. Opening a project reuses a registered window or restores its most recent closed layout. If a folder is unavailable at launch, its remaining files and recoverable drafts can open in an ordinary window.
+- WindowCoordinator retains project workspaces even with zero documents. ProjectHomeController owns a window without an NSDocument. SidebarHostController moves the single ProjectSidebarController to the selected tab or the empty window. The editor, undo manager and close review still belong to the document.
+- ProjectCatalog reads only visible directories. Folder disclosure may reuse a cached parent listing. An explicit filename query performs a cancellable walk, limited to 500 matching files. It skips package descendants and symbolic links to directories. A generation check rejects old results on the main actor.
+- ProjectMonitor coalesces filesystem events on a serial utility queue. It watches the root, the profile and up to 48 listed directories per project to bound descriptor use. The app also refreshes on activation and on demand. A refresh updates the tree and title only. Document changes remain under NSDocument control.
+- The version 2 manifest now has optional project settings and closedProjects fields. ProjectHistory keeps up to 50 closed layouts with saved file paths and view state. The live session alone owns recovery copies. Hidden-file visibility, expansion and tab state stay in local application support.
 
 ## 1.5 outline and printing additions
 
@@ -205,3 +214,6 @@ additional uniqueness guard for saved documents.
 3. Change text, zoom and Vim mode. Move several tabs with the context menu, then drag one out and back. Verify Undo and the cursor in the moved file.
 4. Try ⇧⌘W with multiple dirty tabs and cancel on a later prompt. Then close only that group. Quit with the others open, relaunch and check order, selection, geometry and names.
 5. With disposable files, set recovery to one minute, modify one named and one untitled tab in different windows and wait for the timer. Force quit, relaunch and verify the drafts and original file. Discard the edits and confirm they stay discarded on the following launch.
+6. Open a large existing folder with ⇧⌘O. Check for no writes, then use New Project on a separate empty folder with and without a name. Try creating it a second time and compare the original profile.
+7. Browse nested folders. Toggle hidden files, type a filter quickly, clear it, create a file in Finder and verify a refresh. Open a file already in another window and confirm it stays there.
+8. Close the last project tab. Save a new draft from the empty window and check its default directory. Close with ⇧⌘W and reopen from Open Recent Project. Relaunch with both an empty and a populated project alongside an ordinary window.

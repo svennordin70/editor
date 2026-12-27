@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1
+
+- Added optional directory projects alongside independent windows. ⇧⌘O opens a project folder without creating a file. New Project creates a visible JSON template and protects existing profiles.
+- Added a shared, collapsible project file tree with background folder loading, hidden-file toggle, filename filtering, open-file indicators, automatic refresh and Reveal in Finder.
+- Kept one editor per file across all windows. Projects may include outside tabs, and their new documents default to the project folder on first save.
+- Kept empty projects open after the last tab closes. Added recent projects, local per-project layouts and compatibility with 2.0 session and recovery data.
+- Added a Projects help page, portable project tests and native window lifecycle tests.
+
 ## 2.0.2
 
 - Start AppKit from an explicit main-actor entry point. This fixes the Swift 5 language mode error when initializing AppDelegate and keeps the delegate alive through the event loop.

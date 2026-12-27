@@ -12,6 +12,7 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
   private let statusBar = StatusBarView()
   private let titleField = NSTextField()
   private let splitViewController = NSSplitViewController()
+  private let sidebarHost = SidebarHostController()
   private let openDocumentsSidebarController = OpenDocumentsSidebarViewController()
   private var highlighter: MarkdownHighlighter!
   private var vimController: VimController!
@@ -285,12 +286,13 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
 
   func windowDidBecomeKey(_ notification: Notification) {
     WindowCoordinator.shared.activated(self)
+    installSidebar()
     if let visible = markdownDocument?.workspace?.settings.sidebarVisible {
       setOpenFilesSidebarVisible(visible)
     }
     applySidebarWidth()
     applyPendingScroll()
-    if isOpenFilesSidebarVisible {
+    if isOpenFilesSidebarVisible, markdownDocument?.workspace?.projectSidebar == nil {
       openDocumentsSidebarController.selectCurrentDocument()
     }
   }
@@ -329,6 +331,10 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
 
   func windowWillClose(_ notification: Notification) {
     isClosing = true
+    if let workspace = markdownDocument?.workspace, workspace.settings.project != nil {
+      workspace.lastFrame = window?.frame
+      workspace.returnToHome = window?.isKeyWindow == true
+    }
     if let contentSize = window?.contentView?.bounds.size {
       WindowStateManager.remember(size: contentSize)
     }
@@ -867,9 +873,8 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
       self?.markdownDocument
     }
 
-    let sidebarItem = NSSplitViewItem(
-      sidebarWithViewController: openDocumentsSidebarController
-    )
+    sidebarHost.install(openDocumentsSidebarController)
+    let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHost)
     sidebarItem.canCollapse = true
     sidebarItem.minimumThickness = 200
     sidebarItem.maximumThickness = 360
@@ -1013,6 +1018,18 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
     }
   }
 
+  func installSidebar() {
+    guard let document = markdownDocument, !isClosing else { return }
+    if let sidebar = document.workspace?.projectSidebar {
+      guard let window, window.isKeyWindow || window.tabGroup?.selectedWindow === window
+        || (window.tabGroup == nil && window.isVisible) else { return }
+      sidebarHost.install(sidebar)
+      sidebar.select(document)
+    } else {
+      sidebarHost.install(openDocumentsSidebarController)
+    }
+  }
+
   private func handleOpenDocumentsChanged() {
     guard !isClosing, let workspace = markdownDocument?.workspace else { return }
     let count = NSDocumentController.shared.documents.compactMap { $0 as? MarkdownDocument }
@@ -1021,8 +1038,11 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
     applySidebarWidth()
     statusBar.setWindowName(workspace.settings.name)
     updateDocumentTitleField()
-    openDocumentsSidebarController.reloadDocuments()
-    if window?.isKeyWindow == true { openDocumentsSidebarController.selectCurrentDocument() }
+    installSidebar()
+    if workspace.projectSidebar == nil {
+      openDocumentsSidebarController.reloadDocuments()
+      if window?.isKeyWindow == true { openDocumentsSidebarController.selectCurrentDocument() }
+    }
   }
 
   private func applySidebarWidth() {
@@ -1066,8 +1086,8 @@ final class EditorWindowController: NSWindowController, NSTextViewDelegate, NSWi
     let visible = isOpenFilesSidebarVisible
     sidebarButton?.state = visible ? .on : .off
     sidebarButton?.contentTintColor = visible ? .controlAccentColor : .labelColor
-    sidebarButton?.toolTip =
-      visible ? "Hide Open Files Sidebar (⌥⌘S)" : "Show Open Files Sidebar (⌥⌘S)"
+    let sidebar = markdownDocument?.workspace?.settings.project == nil ? "Open Files Sidebar" : "Project Sidebar"
+    sidebarButton?.toolTip = (visible ? "Hide " : "Show ") + sidebar + " (⌥⌘S)"
   }
 
   private func updateAfterSave() {

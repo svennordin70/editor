@@ -224,4 +224,113 @@ struct SidebarTests {
     #expect(!windows.snapshot().windows.contains { $0.settings.id == right.settings.id })
     #expect(docs[1].isDocumentEdited)
   }
+
+  @Test("An empty project has its own sidebar, no untitled document and one instance per folder")
+  func emptyProjectLifecycle() async throws {
+    _ = NSApplication.shared
+    let registry = NSDocumentController.shared
+    let originalSize = AppSettings.shared.rememberedWindowSize
+    let windows = WindowCoordinator.shared
+    let originalHistory = windows.history
+    let originalCount = registry.documents.count
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Vidar Project \(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let workspace = EditorWorkspace()
+    let draft = MarkdownDocument()
+    defer {
+      if draft.editor != nil { draft.close() }
+      if workspace.home != nil { workspace.home?.close() }
+      if windows.projects.contains(where: { $0 === workspace }) { windows.homeClosed(workspace) }
+      windows.history = originalHistory
+      AppSettings.shared.rememberedWindowSize = originalSize
+      try? FileManager.default.removeItem(at: root)
+    }
+    let folder = try ProjectFolder.create(at: root, name: "Test project")
+    workspace.settings.setProject(folder)
+    windows.registerProject(workspace)
+    windows.finishProjectRestore(workspace)
+    let duplicate = EditorWorkspace(settings: workspace.settings)
+    windows.registerProject(duplicate)
+    #expect(windows.project(at: folder.root) === workspace)
+    #expect(duplicate.projectSidebar == nil)
+    #expect(registry.documents.count == originalCount)
+    let home = try #require(workspace.home)
+    #expect(home.window?.title == "Test project")
+    let sidebar = try #require(workspace.projectSidebar)
+    #expect(sidebar.view.window === home.window)
+    let scroll = try #require(sidebar.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let tree = try #require(scroll.documentView as? NSOutlineView)
+    for _ in 0..<100 where tree.numberOfRows == 0 {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    #expect(tree.numberOfRows == 1)
+    let initial = try #require(windows.snapshot().windows.first { $0.settings.id == workspace.settings.id })
+    #expect(initial.tabs.isEmpty)
+    registry.addDocument(draft)
+    windows.show(draft, in: workspace)
+    #expect(workspace.home == nil)
+    #expect(draft.workspace === workspace)
+    #expect(workspace.projectSidebar === sidebar)
+    let panel = NSSavePanel()
+    _ = draft.prepareSavePanel(panel)
+    #expect(panel.directoryURL?.resolvingSymlinksInPath().path == folder.root.path)
+    windows.show(draft, in: EditorWorkspace())
+    #expect(draft.workspace === workspace)
+    #expect(draft.windowControllers.count == 1)
+    draft.close()
+    for _ in 0..<100 where workspace.home == nil {
+      try await Task.sleep(nanoseconds: 20_000_000)
+    }
+    #expect(workspace.home != nil)
+    #expect(workspace.projectSidebar === sidebar)
+    #expect(registry.documents.count == originalCount)
+    workspace.home?.close()
+    #expect(windows.project(at: folder.root) == nil)
+    #expect(windows.history.windows.first?.settings.project?.root == folder.root)
+    #expect(windows.history.windows.first?.tabs.isEmpty == true)
+  }
+
+  @Test("Moving into a project preserves the existing tab and closing the project keeps the ordinary window")
+  func moveToProject() throws {
+    _ = NSApplication.shared
+    let windows = WindowCoordinator.shared
+    let originalHistory = windows.history
+    let originalSize = AppSettings.shared.rememberedWindowSize
+    let ordinary = EditorWorkspace()
+    let project = EditorWorkspace()
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("Vidar Move \(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let first = MarkdownDocument()
+    let second = MarkdownDocument()
+    defer {
+      for doc in [first, second] where doc.editor != nil { doc.close() }
+      project.home?.close()
+      if windows.projects.contains(where: { $0 === project }) { windows.homeClosed(project) }
+      windows.history = originalHistory
+      AppSettings.shared.rememberedWindowSize = originalSize
+      try? FileManager.default.removeItem(at: root)
+    }
+    let folder = try ProjectFolder.open(root)
+    project.settings.setProject(folder)
+    for doc in [first, second] {
+      NSDocumentController.shared.addDocument(doc)
+      windows.show(doc, in: ordinary)
+    }
+    let editor = try #require(second.editor)
+    windows.registerProject(project)
+    windows.finishProjectRestore(project)
+    windows.move([second], from: ordinary, to: project)
+    #expect(second.editor === editor)
+    #expect(second.workspace === project)
+    #expect(first.workspace === ordinary)
+    #expect(project.home == nil)
+    #expect(windows.snapshot().windows.filter { $0.settings.project != nil }.count == 1)
+    windows.closeWindow(containing: editor)
+    #expect(windows.project(at: folder.root) == nil)
+    #expect(first.editor?.isClosing == false)
+    let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
+    #expect(files.isEmpty)
+  }
 }

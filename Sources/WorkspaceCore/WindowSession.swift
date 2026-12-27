@@ -14,6 +14,7 @@ package enum SidebarSortOrder: String, CaseIterable, Codable, Sendable {
 package struct WindowSettings: Codable, Equatable, Sendable {
   package var id = UUID()
   package var name: String?
+  package var project: ProjectSettings?
   package var sidebarVisible: Bool?
   package var sidebarWidth: CGFloat = 230
   package var sortOrder = SidebarSortOrder.alphabetical
@@ -23,13 +24,18 @@ package struct WindowSettings: Codable, Equatable, Sendable {
   package init() {}
 
   package func showsSidebar(tabCount: Int) -> Bool {
-    sidebarVisible ?? (tabCount > 1)
+    sidebarVisible ?? (project != nil || tabCount > 1)
   }
 
   package func detached() -> Self {
     var copy = self
     copy.id = UUID()
     copy.name = nil
+    if project != nil {
+      copy.project = nil
+      copy.openDirectory = nil
+      copy.saveDirectory = nil
+    }
     return copy
   }
 }
@@ -100,7 +106,11 @@ package struct WindowSession: Codable, Equatable, Sendable {
   // Frontmost window first. Tab order is independent of sidebar sorting.
   package var windows: [WindowState]
 
-  package init(windows: [WindowState]) {
+  // Optional for backward decoding of 2.0 manifests.
+  package var closedProjects: [WindowState]?
+
+  package init(windows: [WindowState], closedProjects: [WindowState]? = nil) {
+    self.closedProjects = closedProjects
     self.windows = windows
   }
 
@@ -109,6 +119,7 @@ package struct WindowSession: Codable, Equatable, Sendable {
     var tabIDs = Set<UUID>()
     var paths = Set<URL>()
     var result: [WindowState] = []
+    var roots = Set<URL>()
     for var window in windows {
       window.tabs = window.tabs.filter { tab in
         guard !tabIDs.contains(tab.id) else { return false }
@@ -118,17 +129,25 @@ package struct WindowSession: Codable, Equatable, Sendable {
         tabIDs.insert(tab.id)
         return true
       }
-      guard let first = window.tabs.first else { continue }
+      if let root = window.settings.project?.root,
+        !root.isFileURL || !roots.insert(root.standardizedFileURL).inserted {
+        window.settings = window.settings.detached()
+      }
+      guard !window.tabs.isEmpty || window.settings.project != nil else { continue }
       if !windowIDs.insert(window.settings.id).inserted {
         window.settings.id = UUID()
       }
       if !window.tabs.contains(where: { $0.id == window.selected }) {
-        window.selected = first.id
+        window.selected = window.tabs.first?.id ?? window.settings.id
       }
       window.settings.sidebarWidth = min(360, max(200, window.settings.sidebarWidth))
       result.append(window)
     }
-    return Self(windows: result)
+    let history = closedProjects.map { ProjectHistory($0).windows.filter { state in
+      guard let root = state.settings.project?.root else { return false }
+      return !roots.contains(root.standardizedFileURL)
+    }}
+    return Self(windows: result, closedProjects: history)
   }
 }
 

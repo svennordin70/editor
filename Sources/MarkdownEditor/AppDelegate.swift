@@ -7,6 +7,7 @@ import WorkspaceCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
   let documentController: MarkdownDocumentController
+  let recentProjectsMenu = NSMenu(title: "Open Recent Project")
   let recentDocumentsMenu = NSMenu(title: "Open Recent")
 
   private lazy var preferencesWindowController = PreferencesWindowController()
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
   func applicationWillFinishLaunching(_ notification: Notification) {
     NSWindow.allowsAutomaticWindowTabbing = true
+    recentProjectsMenu.delegate = self
     recentDocumentsMenu.delegate = self
     NSApp.mainMenu = MenuBuilder(appDelegate: self).buildMainMenu()
   }
@@ -60,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
   func application(_ sender: NSApplication, openFile filename: String) -> Bool {
     let url = URL(fileURLWithPath: filename)
-    guard AppConstants.isSupportedDocumentURL(url) else {
+    guard AppConstants.isSupportedDocumentURL(url) || AppConstants.isProjectDirectory(url) else {
       return false
     }
 
@@ -74,13 +76,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    if !flag, sessionRestorationFinished, !draining, documentController.documents.isEmpty {
+    if !flag, sessionRestorationFinished, !draining, documentController.documents.isEmpty, windows.projects.isEmpty {
       newDocument(nil)
     }
     return true
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
+    if menu === recentProjectsMenu {
+      rebuildRecentProjectsMenu()
+      return
+    }
     guard menu === recentDocumentsMenu else {
       return
     }
@@ -90,15 +96,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     if menuItem.action == #selector(nameWindow(_:)) {
-      return NSApp.keyWindow?.windowController is EditorWindowController
+      return NSApp.keyWindow?.windowController is EditorWindowController && windows.activeWorkspace?.settings.project == nil
     }
     if menuItem.action == #selector(closeWindow(_:)) { return NSApp.keyWindow != nil }
     if menuItem.action == #selector(toggleLineNumbers(_:)) {
       menuItem.state = AppSettings.shared.showLineNumbers ? .on : .off
     } else if menuItem.action == #selector(toggleOpenFilesSidebar(_:)) {
-      let visible = currentEditorWindowController()?.isOpenFilesSidebarVisible ?? false
+      guard let editor = currentEditorWindowController() else { return false }
+      let visible = editor.isOpenFilesSidebarVisible
+      let label = editor.markdownDocument?.workspace?.settings.project == nil ? "Open Files Sidebar" : "Project Sidebar"
       menuItem.state = visible ? .on : .off
-      menuItem.title = visible ? "Hide Open Files Sidebar" : "Show Open Files Sidebar"
+      menuItem.title = (visible ? "Hide " : "Show ") + label
     } else if menuItem.action == #selector(toggleVimMode(_:)) {
       let enabled = currentEditorWindowController()?.isVimModeEnabled ?? false
       menuItem.state = enabled ? .on : .off
@@ -112,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
   }
 
   @objc func newDocument(_ sender: Any?) {
-    newDocument(in: windows.activeEditor?.markdownDocument?.workspace ?? EditorWorkspace())
+    newDocument(in: windows.activeWorkspace ?? EditorWorkspace())
   }
 
   @objc func newTab(_ sender: Any?) {
@@ -154,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
   @objc func nameWindow(_ sender: Any?) {
     guard let editor = NSApp.keyWindow?.windowController as? EditorWindowController,
-      let workspace = editor.markdownDocument?.workspace
+      let workspace = editor.markdownDocument?.workspace, workspace.settings.project == nil
     else { return }
     let prompt = NSAlert()
     prompt.messageText = "Name Window"
@@ -171,8 +179,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     workspace.sidebarSettingsChanged()
   }
 
+  @objc func newProject(_ sender: Any?) { chooseProjectFolder(create: true) }
+
+  @objc func openProjectFolder(_ sender: Any?) { chooseProjectFolder(create: false) }
+
+  private func chooseProjectFolder(create: Bool) {
+    let panel = NSOpenPanel()
+    panel.title = create ? "New Project" : "Open Project Folder"
+    panel.message = create
+      ? "Choose or create a folder. Vidar will add project.vidar without replacing an existing file."
+      : "Choose a folder to browse its files. No project file is required."
+    panel.prompt = create ? "Create Project" : "Open Project"
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = create
+    panel.allowsMultipleSelection = false
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+    if create {
+      field.placeholderString = "Project name (optional)"
+      field.setAccessibilityLabel("Project name")
+      panel.accessoryView = field
+      panel.isAccessoryViewDisclosed = true
+    }
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    enqueueProject(url, createWithName: create ? field.stringValue : nil)
+  }
+
+  private func enqueueProject(_ folder: URL, createWithName name: String? = nil) {
+    let action: ProjectAction = name.map(ProjectAction.create) ?? .open
+    requests.append(OpenRequest(urls: [folder], target: nil, sender: nil, project: action))
+    drainRequests()
+  }
+
+  @objc private func openRecentProject(_ sender: NSMenuItem) {
+    if let url = sender.representedObject as? URL { enqueueProject(url) }
+  }
+
+  private func rebuildRecentProjectsMenu() {
+    recentProjectsMenu.removeAllItems()
+    let settings = windows.projects.map(\.settings) + windows.history.windows.map(\.settings)
+    for item in settings.prefix(15) {
+      guard let root = item.project?.root else { continue }
+      let entry = recentProjectsMenu.addItem(
+        withTitle: item.name ?? root.lastPathComponent, action: #selector(openRecentProject(_:)),
+        keyEquivalent: "")
+      entry.target = self
+      entry.representedObject = root
+      entry.toolTip = root.path
+    }
+    if recentProjectsMenu.items.isEmpty {
+      recentProjectsMenu.addItem(withTitle: "No Recent Projects", action: nil, keyEquivalent: "").isEnabled = false
+    }
+  }
+
   @objc func openDocument(_ sender: Any?) {
-    let workspace = windows.activeEditor?.markdownDocument?.workspace ?? EditorWorkspace()
+    let workspace = windows.activeWorkspace ?? EditorWorkspace()
     let panel = NSOpenPanel()
     panel.directoryURL = workspace.settings.openDirectory ?? workspace.settings.saveDirectory
     panel.allowsMultipleSelection = true
@@ -186,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
   }
 
   func openDocumentURLs(_ urls: [URL], in workspace: EditorWorkspace? = nil) {
-    enqueue(urls, target: workspace ?? windows.activeEditor?.markdownDocument?.workspace)
+    enqueue(urls, target: workspace ?? windows.activeWorkspace ?? EditorWorkspace())
   }
 
   @objc func openRecentDocument(_ sender: NSMenuItem) {
@@ -279,18 +340,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
   // Keep each multi-open together, even if the first URL focuses an existing
   // tab in another window. Launch events wait until restoration has finished.
+  private enum ProjectAction { case open, create(String) }
+
   private struct OpenRequest {
     let urls: [URL]
     let target: EditorWorkspace?
     let sender: NSApplication?
+    var project: ProjectAction?
   }
 
   private func enqueue(_ urls: [URL], target: EditorWorkspace? = nil, sender: NSApplication? = nil)
   {
-    let destination =
-      target
-      ?? (sessionRestorationFinished ? windows.activeEditor?.markdownDocument?.workspace : nil)
-    requests.append(OpenRequest(urls: urls, target: destination, sender: sender))
+    // A nil target is an external (Finder/Dock) open. Pick an ordinary
+    // window after restoration, even if a project happens to be in front.
+    requests.append(OpenRequest(urls: urls, target: target, sender: sender))
     drainRequests()
   }
 
@@ -300,18 +363,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     Task { @MainActor in
       while !requests.isEmpty {
         let request = requests.removeFirst()
-        let target =
-          request.target ?? windows.activeEditor?.markdownDocument?.workspace ?? EditorWorkspace()
+        let target = request.target ?? windows.ordinaryWorkspace ?? EditorWorkspace()
         var success = !request.urls.isEmpty
         for url in request.urls {
-          guard AppConstants.isSupportedDocumentURL(url) else {
-            success = false
-            continue
-          }
           do {
+            if let action = request.project {
+              try await openProject(at: url, action: action)
+              continue
+            }
+            if AppConstants.isProjectDirectory(url) {
+              try await openProject(at: url)
+              continue
+            }
+            if request.target == nil, url.lastPathComponent == ProjectFolder.profileName {
+              try await openProject(at: url.deletingLastPathComponent())
+              continue
+            }
+            guard AppConstants.isSupportedDocumentURL(url) else {
+              success = false
+              continue
+            }
             let document = try await read(url)
             documentController.noteNewRecentDocumentURL(url)
-            windows.show(document, in: target)
+            // If a project was closed while the open panel or read was in
+            // flight, do not attach a tab to an unregistered workspace.
+            if let project = target.settings.project, windows.project(at: project.root) !== target {
+              windows.show(document, in: windows.ordinaryWorkspace ?? EditorWorkspace())
+            } else {
+              windows.show(document, in: target)
+            }
           } catch {
             NSApp.presentError(error)
             success = false
@@ -322,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
       draining = false
       if needsInitialDocument {
         needsInitialDocument = false
-        if documentController.documents.isEmpty { newDocument(nil) }
+        if documentController.documents.isEmpty, windows.projects.isEmpty { newDocument(nil) }
       }
     }
   }
@@ -339,10 +419,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     return document
   }
 
+  private func openProject(
+    at url: URL, action: ProjectAction = .open, restoring layout: WindowState? = nil,
+    copies: [UUID: String] = [:]
+  ) async throws {
+    let folder = try await Task.detached(priority: .userInitiated) {
+      switch action {
+      case .open: return try ProjectFolder.open(url)
+      case .create(let name):
+        do {
+          return try ProjectFolder.create(at: url, name: name)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+          throw CocoaError(.fileWriteFileExists, userInfo: [
+            NSLocalizedDescriptionKey: "This folder already contains project.vidar.",
+            NSLocalizedRecoverySuggestionErrorKey: "Use File → Open Project Folder to open it."
+          ])
+        }
+      }
+    }.value
+    if let existing = windows.project(at: folder.root) {
+      // Two persisted paths can become aliases between launches. Preserve any
+      // distinct tabs and recovery copies from the second layout.
+      if var other = layout {
+        other.settings = other.settings.detached()
+        await restore(other, copies: copies)
+        return
+      }
+      existing.settings.setProject(folder)
+      existing.home?.updateTitle()
+      existing.sidebarSettingsChanged()
+      windows.focusProject(existing)
+      return
+    }
+    let previous = windows.history.take(folder.root)
+    let state = layout ?? previous
+    let workspace = EditorWorkspace(settings: state?.settings ?? WindowSettings())
+    workspace.settings.setProject(folder)
+    windows.registerProject(workspace)
+    if let state {
+      await restore(state, copies: copies, in: workspace)
+    }
+    windows.finishProjectRestore(workspace)
+  }
+
   private func restorePreviousSession() async {
     do {
       let saved = try await RecoveryManager.shared.restore()
-      for layout in saved.session.windows.reversed() {
+      windows.history = ProjectHistory(saved.session.closedProjects ?? [])
+      for var layout in saved.session.windows.reversed() {
+        if let project = layout.settings.project {
+          do {
+            try await openProject(at: project.root, restoring: layout, copies: saved.copies)
+            continue
+          } catch {
+            // An unmounted volume must not take drafts or unrelated tabs with it.
+            NSLog("Vidar could not reopen project %@: %@", project.root.path, error.localizedDescription)
+            windows.history.remember(layout)
+            layout.settings = layout.settings.detached()
+          }
+        }
         await restore(layout, copies: saved.copies)
       }
       if !saved.unreadableCopies.isEmpty {
@@ -366,10 +501,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     drainRequests()
   }
 
-  private func restore(_ layout: WindowState, copies: [UUID: String]) async {
-    let workspace = EditorWorkspace(settings: layout.settings)
+  private func restore(
+    _ layout: WindowState, copies: [UUID: String], in existing: EditorWorkspace? = nil
+  ) async {
+    let workspace = existing ?? EditorWorkspace(settings: layout.settings)
+    if let fallback = NSScreen.main?.visibleFrame {
+      workspace.lastFrame = layout.fittedFrame(on: NSScreen.screens.map(\.visibleFrame), fallback: fallback)
+    }
     var restored: [(editor: EditorWindowController, state: TabState)] = []
     for state in layout.tabs {
+      if let root = workspace.settings.project?.root, windows.project(at: root) !== workspace { break }
       let recovered = copies[state.id]
       do {
         let document: MarkdownDocument
@@ -387,6 +528,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         // A symlink or a second launch request can refer to the same file.
         guard document.editor == nil else { continue }
+        if let root = workspace.settings.project?.root, windows.project(at: root) !== workspace {
+          document.close()
+          break
+        }
         document.restore(
           text: recovered, recoveryIdentifier: state.id, displayName: state.displayName,
           markModified: recovered != nil, openedAt: state.openedAt,

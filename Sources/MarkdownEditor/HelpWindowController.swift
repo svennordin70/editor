@@ -4,6 +4,7 @@ import AppKit
 
 private enum HelpPage: Int, CaseIterable {
   case appShortcuts
+  case projects
   case outlineMode
   case vimKeys
 
@@ -11,6 +12,8 @@ private enum HelpPage: Int, CaseIterable {
     switch self {
     case .appShortcuts:
       return "App & Shortcuts"
+    case .projects:
+      return "Projects"
     case .outlineMode:
       return "Outline Mode"
     case .vimKeys:
@@ -241,6 +244,8 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     switch selectedPage {
     case .appShortcuts:
       content = appHelp()
+    case .projects:
+      content = projectHelp()
     case .outlineMode:
       content = outlineHelp()
     case .vimKeys:
@@ -375,6 +380,38 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     return builder.result
   }
 
+  private func projectHelp() -> NSAttributedString {
+    let builder = HelpTextBuilder()
+    builder.title("Projects")
+    builder.heading("Start with a folder")
+    builder.paragraph(
+      "Use File → Open Project Folder (⇧⌘O) to browse any folder without adding files. Opening the same folder again brings its window forward. Use ⇧⌘N for a separate ordinary window."
+    )
+    builder.paragraph(
+      "File → New Project lets you choose or create a folder and enter an optional name. It creates a visible project.vidar file. Vidar keeps existing files intact. A blank name uses the folder name. Double-click project.vidar in Project Files to edit its JSON name."
+    )
+    builder.heading("Browse and open")
+    builder.paragraph(
+      "Open Files shows tabs in this window. Project Files shows the folder tree. Click either heading to collapse it. Double-click a file to open it or switch to its existing tab. A colored dot marks an open file. Dimmed items open in their usual application or appear in Finder."
+    )
+    builder.paragraph(
+      "Type part of a filename to look inside subfolders. Clear the filter to return to the tree. Use the eye to include hidden items and the circular arrow to refresh. Right-click a row for Reveal in Finder."
+    )
+    builder.heading("Save and return")
+    builder.paragraph(
+      "New documents start in the project folder when you save. You can open and save files elsewhere. Moving tabs between windows leaves the files on disk in place."
+    )
+    builder.keyRows([
+      ("⌘W", "Close a tab. After the last tab, the project stays open."),
+      ("⇧⌘W", "Close the project window and review unsaved changes."),
+      ("⌥⌘S", "Show or hide the sidebar while editing."),
+    ])
+    builder.paragraph(
+      "File → Open Recent Project brings back the saved files you left open when closing that window. Quit with a project open to restore it on launch. Vidar stores your tabs and sidebar settings locally."
+    )
+    return builder.result
+  }
+
   private func appHelp() -> NSAttributedString {
     let builder = HelpTextBuilder()
     builder.title("App & Keyboard Shortcuts")
@@ -388,6 +425,7 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
       ("⌘T", "New tab in this window"),
       ("⇧⌘N", "New independent window"),
       ("⌘O", "Open one or more supported text files"),
+      ("⇧⌘O", "Open a project folder"),
       ("⌘S", "Save"),
       ("⇧⌘S", "Save As"),
       ("⌘P", "Print using the standard macOS Print panel"),
@@ -439,11 +477,11 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
 
     builder.heading("Independent windows")
     builder.paragraph(
-      "Use Window → Name Window to label a group of tabs. Leave the name blank to clear it. The name appears in the status bar and Window menu. Opening a file that is already open switches to its existing tab."
+      "In an ordinary window, use Window → Name Window to label a group of tabs. Leave the name blank to clear it. The name appears in the status bar and Window menu. Opening a file that is already open switches to its existing tab."
     )
     builder.heading("Open Files sidebar")
     builder.paragraph(
-      "Each window lists its own files. The sidebar appears automatically with a second tab until you toggle it manually. Sort by filename or open time. Right-click one or more files to assign a color or use Move to Window. You can also drag tabs between windows."
+      "Each window lists its own files. The sidebar appears automatically in projects and with a second tab in ordinary windows until you toggle it manually. Sort by filename or open time. Right-click one or more files to assign a color or use Move to Window. You can also drag tabs between windows."
     )
 
     builder.heading("Documents and recovery")
