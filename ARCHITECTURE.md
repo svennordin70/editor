@@ -1,4 +1,4 @@
-# Vidar Editor 2.0.1 architecture
+# Vidar Editor 2.0.2 architecture
 
 ## Window ownership
 
@@ -20,6 +20,8 @@ One process has one document registry. Each tab is still an NSDocument with its 
 
 
 ## Application structure
+
+VidarEntryPoint.main runs on the main actor in Swift 5 language mode. It creates the shared document controller before the application, installs the application delegate and keeps the delegate alive for the full event loop.
 
 ```text
 VidarApplication
@@ -198,7 +200,7 @@ additional uniqueness guard for saved documents.
 
 ## macOS release checks
 
-1. Run swift test, then build with ./build-app.sh. Try the macOS setting that always prefers tabs. Verify ⇧⌘N still creates an independent window.
+1. Run `make verify` on macOS. Try the macOS setting that always prefers tabs. Verify ⇧⌘N still creates an independent window.
 2. Create two named windows with different sidebar settings, including a hidden sidebar. Open 15 mixed Markdown and plain text files. Repeatedly alternate tabs and open one of the same files from Finder.
 3. Change text, zoom and Vim mode. Move several tabs with the context menu, then drag one out and back. Verify Undo and the cursor in the moved file.
 4. Try ⇧⌘W with multiple dirty tabs and cancel on a later prompt. Then close only that group. Quit with the others open, relaunch and check order, selection, geometry and names.

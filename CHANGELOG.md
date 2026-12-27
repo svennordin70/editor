@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2
+
+- Start AppKit from an explicit main-actor entry point. This fixes the Swift 5 language mode error when initializing AppDelegate and keeps the delegate alive through the event loop.
+- Added `make verify` to build the app, verify the bundle and signature, and run the test suites on macOS.
+
 ## 2.0.1
 
 - Import Core Graphics in the window session model and its tests on macOS. This fixes compilation of point and rectangle operations and their Codable and Equatable conformances. The session format and editor behavior are unchanged.

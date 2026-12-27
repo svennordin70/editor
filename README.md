@@ -1,4 +1,4 @@
-# Vidar Editor 2.0.1
+# Vidar Editor 2.0.2
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
 
@@ -27,6 +27,8 @@ Opening the same file again takes you to its existing tab. Finder and Dock opens
 
 ## Build
 
+Extract 2.0.2 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
+
 Requirements
 
 - macOS 13 or newer
@@ -43,6 +45,8 @@ Launch it
 ```bash
 open "dist/Vidar Editor.app"
 ```
+
+To build the app, check its bundle and signature, and run all Swift and AppKit tests in one command, use `make verify` on macOS with Swift 6.
 
 Other commands
 
