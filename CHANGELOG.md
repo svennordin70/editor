@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2
+
+- Added New File, New Folder, Rename, Duplicate, Move to Trash and full or relative path copying in Project Files. The + button works in empty projects.
+- Added drag-and-drop moves within one project. Existing tabs follow file and folder changes across windows, along with local project history and recovery paths.
+- Duplicate includes unsaved text. After a confirmed move to Trash, saved tabs close and modified tabs remain open as drafts.
+- Added checks for conflicting names, changed items, linked paths, invalid drops and open nested projects. Updated Projects help and added portable and macOS tests.
+
 ## 2.1.1
 
 - Center Help on the current display and fit the whole window within the available screen area.

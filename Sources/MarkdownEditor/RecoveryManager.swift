@@ -61,6 +61,13 @@ final class RecoveryManager {
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
   }
 
+  // Commit the new paths without waiting for the normal edit debounce.
+  // Keep the same recovery identifiers and honor the user's copy preference.
+  func projectPathsChanged() {
+    pending?.cancel()
+    persist(includeCopies: AppSettings.shared.recoveryAutosaveEnabled)
+  }
+
   private func persist(includeCopies: Bool) {
     guard ready else { return }
     let session = WindowCoordinator.shared.snapshot()

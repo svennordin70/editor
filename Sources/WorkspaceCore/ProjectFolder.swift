@@ -69,7 +69,7 @@ package struct ProjectFolder: Sendable {
 }
 
 package struct ProjectSettings: Codable, Equatable, Sendable {
-  package let root: URL
+  package var root: URL
   package var showHidden = false
   package var openFilesExpanded = true
   package var projectFilesExpanded = true

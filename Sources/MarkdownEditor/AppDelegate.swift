@@ -357,8 +357,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     drainRequests()
   }
 
-  private func drainRequests() {
-    guard sessionRestorationFinished, !draining else { return }
+  var canChangeProjectFiles: Bool { sessionRestorationFinished && !draining }
+
+  func drainRequests() {
+    guard canChangeProjectFiles, !ProjectFileActions.shared.isBusy,
+      needsInitialDocument || !requests.isEmpty else { return }
     draining = true
     Task { @MainActor in
       while !requests.isEmpty {

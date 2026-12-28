@@ -5,6 +5,7 @@ import AppKit
 @objc(VidarApplication)
 final class VidarApplication: NSApplication {
   override func terminate(_ sender: Any?) {
+    if ProjectFileActions.shared.deferQuitIfBusy() { return }
     RecoveryManager.shared.beginTermination()
     super.terminate(sender)
   }

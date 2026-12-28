@@ -71,6 +71,10 @@ final class MarkdownDocument: NSDocument {
   }
 
   func renameDocument(to proposedName: String, completion: @escaping (Error?) -> Void) {
+    guard !ProjectFileActions.shared.isBusy else {
+      completion(ProjectFileError.busy)
+      return
+    }
     let trimmedName = proposedName.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let validatedName = validatedDocumentName(trimmedName) else {
       completion(
@@ -122,7 +126,9 @@ final class MarkdownDocument: NSDocument {
     move(to: destinationURL) { error in
       if error == nil {
         NSDocumentController.shared.noteNewRecentDocumentURL(destinationURL)
-        RecoveryManager.shared.scheduleSessionUpdate()
+        // A title-bar rename may also affect another project's stored tabs.
+        ProjectFileActions.shared.updateWindows(
+          after: .moved(from: currentURL, to: destinationURL), originatingIn: self.workspace)
         self.notifyOpenDocumentsChanged()
       }
       completion(error)

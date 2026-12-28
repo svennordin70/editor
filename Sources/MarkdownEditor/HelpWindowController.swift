@@ -447,6 +447,19 @@ final class HelpWindowController: NSWindowController, NSOutlineViewDataSource, N
     builder.paragraph(
       "Type part of a filename to look inside subfolders. Clear the filter to return to the tree. Use the eye to include hidden items and the circular arrow to refresh. Right-click a row for Reveal in Finder."
     )
+    builder.heading("Manage project files")
+    builder.paragraph(
+      "Click + beside Project Files to create a file or folder at the top level. Right-click a folder to create an item inside it. Right-click a file to create an item alongside it. A new text file opens for editing."
+    )
+    builder.paragraph(
+      "Right-click an item to rename it or copy its full path or its path relative to the project folder. Duplicate makes a separate file and includes any edits you have not saved."
+    )
+    builder.paragraph(
+      "Clear the filename filter, then drag one file or folder onto a folder in the same project to move it on disk. Drop at the top level to move it back. Open tabs follow the move in every window."
+    )
+    builder.paragraph(
+      "Move to Trash asks for confirmation and includes everything in a selected folder. Saved tabs close after the move. Edited tabs stay open as drafts. Use Save to choose a new location."
+    )
     builder.heading("Save and return")
     builder.paragraph(
       "New documents start in the project folder when you save. You can open and save files elsewhere. Moving tabs between windows leaves the files on disk in place."

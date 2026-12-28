@@ -1,4 +1,4 @@
-# Vidar Editor 2.1.1 architecture
+# Vidar Editor 2.2 architecture
 
 ## Window ownership
 
@@ -18,6 +18,14 @@ One process has one document registry. Each tab is still an NSDocument with its 
 - ProjectCatalog reads only visible directories. Folder disclosure may reuse a cached parent listing. An explicit filename query performs a cancellable walk, limited to 500 matching files. It skips package descendants and symbolic links to directories. A generation check rejects old results on the main actor.
 - ProjectMonitor coalesces filesystem events on a serial utility queue. It watches the root, the profile and up to 48 listed directories per project to bound descriptor use. The app also refreshes on activation and on demand. A refresh updates the tree and title only. Document changes remain under NSDocument control.
 - The version 2 manifest now has optional project settings and closedProjects fields. ProjectHistory keeps up to 50 closed layouts with saved file paths and view state. The live session alone owns recovery copies. Hidden-file visibility, expansion and tab state stay in local application support.
+
+## Project file operations in 2.2
+
+- ProjectFileMenu captures the clicked entry before a background refresh can change row indices. ProjectSidebarController accepts a private drag token only from its own unfiltered outline. It reveals completed operations using the existing asynchronous listing.
+- WorkspaceCore separates ProjectFilePlan from ProjectFileChange. A plan checks the boundaries of the project, source kind and destination availability. It rechecks the device and inode after any confirmation. Creation and Darwin renames require an unused destination. Only the system Trash handler can remove an item.
+- ProjectFileActions serializes sidebar operations. AppDelegate queues opens and VidarApplication defers Quit until the operation finishes. The disk operation runs off the main actor. NSFileCoordinator broadcasts moves to file presenters. The main actor adjusts remaining document URLs after success, including descendants in ordinary windows.
+- ProjectFileChange maps complete path components in project settings, open and save folders and closed project layouts. RecoveryManager immediately queues the updated session with the same tab IDs and honors the existing recovery preference. No schema change is required.
+- The portable tests exercise real temporary directories and session manifests. The macOS suite checks menus, two live windows, edited duplication, cancellation, denied access and draft preservation. It substitutes a temporary directory for the system Trash. For a manual check, use a disposable folder and verify a confirmed move in Finder, then put the item back.
 
 ## 1.5 outline and printing additions
 

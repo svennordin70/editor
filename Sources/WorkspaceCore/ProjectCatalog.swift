@@ -7,14 +7,19 @@ package struct ProjectEntry: Equatable, Sendable {
   package let url: URL
   package let name: String
   package let kind: Kind
+  // A prefetched timestamp can flag a replaced row before a command
+  // starts. ProjectFilePlan also checks the device and inode at commit.
+  package let creationDate: Date?
 
   fileprivate init(_ url: URL, keys: Set<URLResourceKey>) {
     self.url = url
     name = url.lastPathComponent
     guard let values = try? url.resourceValues(forKeys: keys) else {
       kind = .unavailable
+      creationDate = nil
       return
     }
+    creationDate = values.creationDate
     if values.isSymbolicLink == true {
       kind = .link
     } else if values.isDirectory == true {
@@ -38,7 +43,7 @@ package struct ProjectCatalog: Sendable {
   package let root: URL
   package let showHidden: Bool
   private static let keys: Set<URLResourceKey> = [
-    .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey,
+    .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .creationDateKey,
   ]
 
   package init(root: URL, showHidden: Bool) {

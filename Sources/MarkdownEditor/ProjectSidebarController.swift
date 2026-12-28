@@ -16,6 +16,11 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
   private weak var current: MarkdownDocument?
   private let openFiles = OpenDocumentsSidebarViewController()
   private let disclosure = NSButton()
+  private let createButton = NSButton()
+  private let fileMenu: ProjectFileMenu
+  private var pendingSelection: URL?
+  private static let dragType = NSPasteboard.PasteboardType("com.local.vidar.project-item")
+  private var drag: (token: String, entry: ProjectEntry)?
   private let hiddenButton = NSButton()
   private let refreshButton = NSButton()
   private let divider = NSBox()
@@ -37,6 +42,7 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
 
   init(workspace: EditorWorkspace) {
     self.workspace = workspace
+    fileMenu = ProjectFileMenu(workspace: workspace)
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -54,6 +60,11 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     disclosure.alignment = .left
     disclosure.target = self
     disclosure.action = #selector(toggleProjectFiles(_:))
+    createButton.imagePosition = .imageOnly
+    createButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New file or folder")
+    createButton.toolTip = "New file or folder at the project root"
+    createButton.target = self
+    createButton.action = #selector(showCreateMenu(_:))
     hiddenButton.imagePosition = .imageOnly
     refreshButton.imagePosition = .imageOnly
     hiddenButton.target = self
@@ -63,7 +74,7 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     refreshButton.image = NSImage(
       systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh project")
     refreshButton.toolTip = "Refresh project files"
-    for button in [disclosure, hiddenButton, refreshButton] {
+    for button in [disclosure, createButton, hiddenButton, refreshButton] {
       button.isBordered = false
       button.imageScaling = .scaleProportionallyDown
     }
@@ -76,7 +87,7 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     status.lineBreakMode = .byTruncatingTail
     configureTree()
     for part in [
-      openFiles.view, divider, disclosure, hiddenButton, refreshButton, filter, scroll, status,
+      openFiles.view, divider, disclosure, createButton, hiddenButton, refreshButton, filter, scroll, status,
     ] {
       root.addSubview(part)
     }
@@ -111,6 +122,9 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     outline.delegate = self
     outline.target = self
     outline.doubleAction = #selector(openClicked(_:))
+    outline.registerForDraggedTypes([Self.dragType])
+    outline.setDraggingSourceOperationMask(.move, forLocal: true)
+    outline.setDraggingSourceOperationMask([], forLocal: false)
     outline.setAccessibilityLabel("Project Files")
     let menu = NSMenu(title: "Project File")
     menu.delegate = self
@@ -137,7 +151,8 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     let y = height - top
     openFiles.view.frame = NSRect(x: 0, y: y, width: width, height: top)
     divider.frame = NSRect(x: 0, y: y - 1, width: width, height: 1)
-    disclosure.frame = NSRect(x: 10, y: y - 29, width: max(0, width - 68), height: 24)
+    disclosure.frame = NSRect(x: 10, y: y - 29, width: max(0, width - 94), height: 24)
+    createButton.frame = NSRect(x: width - 82, y: y - 29, width: 24, height: 24)
     hiddenButton.frame = NSRect(x: width - 56, y: y - 29, width: 24, height: 24)
     refreshButton.frame = NSRect(x: width - 30, y: y - 29, width: 24, height: 24)
     filter.frame = NSRect(x: 8, y: y - 55, width: max(0, width - 16), height: 22)
@@ -188,7 +203,7 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     hiddenButton.toolTip = action
     hiddenButton.image = NSImage(
       systemSymbolName: settings.showHidden ? "eye.slash" : "eye", accessibilityDescription: action)
-    for part in [hiddenButton, refreshButton, filter, scroll, status] as [NSView] {
+    for part in [createButton, hiddenButton, refreshButton, filter, scroll, status] as [NSView] {
       part.isHidden = !settings.projectFilesExpanded
     }
     view.needsLayout = true
@@ -214,7 +229,10 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
     refresh()
   }
 
-  func controlTextDidChange(_ notification: Notification) { refresh(debounce: true) }
+  func controlTextDidChange(_ notification: Notification) {
+    pendingSelection = nil
+    refresh(debounce: true)
+  }
   @objc private func refreshClicked(_ sender: Any?) { refresh() }
   @objc private func applicationActivated(_ note: Notification) { refresh() }
 
@@ -306,9 +324,14 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
       // The background listing already ordered all ancestors before children.
       for entry in listing.expandedFolders { outline.expandItem(node(for: entry)) }
     }
-    if let selected, let node = nodes[selected] {
+    let reveal = pendingSelection
+    pendingSelection = nil
+    if let target = reveal ?? selected, let node = nodes[target], outline.row(forItem: node) >= 0 {
       let row = outline.row(forItem: node)
-      if row >= 0 { outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+      outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+      if reveal != nil { outline.scrollRowToVisible(row) }
+    } else {
+      outline.deselectAll(nil)
     }
     reloading = false
     if let error = tree?.errors[settings.root] ?? tree?.errors.values.first {
@@ -445,18 +468,84 @@ final class ProjectSidebarController: NSViewController, NSOutlineViewDataSource,
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
-    menu.removeAllItems()
-    guard let node = clickedNode else { return }
-    let reveal = menu.addItem(
-      withTitle: "Reveal in Finder", action: #selector(reveal(_:)), keyEquivalent: "")
-    reveal.target = self
-    reveal.representedObject = node.entry.url
+    fileMenu.populate(menu, entry: clickedNode?.entry)
   }
 
-  @objc private func reveal(_ sender: NSMenuItem) {
-    if let url = sender.representedObject as? URL {
-      NSWorkspace.shared.activateFileViewerSelecting([url])
+  @objc private func showCreateMenu(_ button: NSButton) {
+    let menu = NSMenu(title: "New at Project Root")
+    fileMenu.populate(menu, entry: nil, createOnly: true)
+    menu.popUp(positioning: nil, at: .zero, in: button)
+  }
+
+  func fileOperationCompleted(_ change: ProjectFileChange, reveal: Bool) {
+    guard !stopped, let workspace, var project = workspace.settings.project else { return }
+    if reveal, let target = change.destination, ProjectPath.contains(target, in: project.root) {
+      pendingSelection = target
+      // Reveal the result even if it is in a previously collapsed directory.
+      let parents = ProjectPath.parents(of: target, in: project.root)
+      let paths = Set(project.expanded).union(parents)
+      project.expanded = paths.sorted { $0.absoluteString < $1.absoluteString }
+      if ([target] + parents).contains(where: { $0.lastPathComponent.hasPrefix(".") }) {
+        project.showHidden = true
+      }
+      workspace.settings.project = project
+      if !filter.stringValue.isEmpty { filter.stringValue = "" }
     }
+    reloadDocuments()
+    refresh()
+  }
+
+  // The drag pasteboard carries a short-lived token, never a file path from
+  // another window or application. Validate the destination again on drop.
+  func outlineView(
+    _ outlineView: NSOutlineView, pasteboardWriterForItem item: Any
+  ) -> NSPasteboardWriting? {
+    guard let node = item as? Node, node.entry.kind == .file || node.entry.kind == .folder,
+      matches == nil, !ProjectFileActions.shared.isBusy else { return nil }
+    let pasteboard = NSPasteboardItem()
+    let token = UUID().uuidString
+    guard pasteboard.setString(token, forType: Self.dragType) else { return nil }
+    drag = (token, node.entry)
+    return pasteboard
+  }
+
+  private func proposedMove(_ info: NSDraggingInfo, parent item: Any?) -> ProjectFileAction? {
+    guard !stopped, matches == nil, !ProjectFileActions.shared.isBusy,
+      let root = workspace?.settings.project?.root, let drag,
+      let source = info.draggingSource as? NSOutlineView, source === outline,
+      info.draggingPasteboard.string(forType: Self.dragType) == drag.token,
+      nodes[drag.entry.url]?.entry == drag.entry
+    else { return nil }
+    let directory: URL
+    if let item {
+      guard let node = item as? Node, node.entry.kind == .folder,
+        nodes[node.entry.url] === node else { return nil }
+      directory = node.entry.url
+    } else {
+      directory = root
+    }
+    guard ProjectPath.canMove(drag.entry.url, into: directory, root: root) else { return nil }
+    return .move(drag.entry, into: directory)
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo,
+    proposedItem item: Any?, proposedChildIndex index: Int
+  ) -> NSDragOperation {
+    guard proposedMove(info, parent: item) != nil else { return [] }
+    // The tree stays sorted. Show a drop into the parent, never a reorder.
+    outlineView.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex)
+    return .move
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo,
+    item: Any?, childIndex index: Int
+  ) -> Bool {
+    guard let action = proposedMove(info, parent: item) else { return false }
+    drag = nil
+    fileMenu.run(action)
+    return true
   }
 }
 

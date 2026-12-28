@@ -1,10 +1,10 @@
-# Vidar Editor 2.1.1
+# Vidar Editor 2.2
 
 A lightweight native Markdown and plain-text editor for macOS, written in Swift and AppKit
 
-## Upgrading to 2.1.1
+## Upgrading to 2.2
 
-Save your work and quit the previous version first. Vidar 2.1.1 reads existing 2.0 and 2.1 window layouts and recovery copies. It leaves the 1.x session untouched. It keeps the existing preferences and toolbar configuration. Avoid running both versions at once.
+Save your work and quit the previous version first. Vidar 2.2 reads existing 2.0 and 2.1 window layouts and recovery copies. Preferences, toolbar settings and the project profile format are unchanged. Avoid running both versions at once.
 
 ## Windows and tabs
 
@@ -48,9 +48,21 @@ An empty or missing name uses the folder name. Double-click the profile in Proje
 - **⌘W** closes the current tab. With no tabs the project stays open for browsing. **⇧⌘W** closes the whole window after reviewing unsaved changes. **File → Open Recent Project** restores its saved tabs, order, selection and sidebar settings.
 - Quit with a project open to restore it at launch. Vidar keeps session and recovery data on this Mac, separate from the profile.
 
+### Manage files in Project Files
+
+Use **+** beside Project Files to create an item at the top level, even in an empty project. Right-click a folder to create an item inside it or a file to create a sibling. **New File** starts with `Untitled.txt` and selects the name before the extension. Supported text files open when created.
+
+- **Rename** changes the name on disk. To change only capitalization on a case-insensitive volume, use a temporary name first.
+- **Duplicate** makes a separate file beside the original, adding “copy” and a number as needed. If the file has unsaved changes, the duplicate contains the current editor text. The original stays unsaved.
+- **Copy Full Path** copies the absolute path. **Copy Relative Path** starts inside the project folder, for example `Sources/main.swift`.
+- **Drag** one file or folder onto another folder in this project to move it. Drop at the top level to move it back to the project root. Clear the filter before dragging. The other commands also work in filtered results.
+- **Move to Trash** asks before moving an item and all its contents. It closes saved tabs and keeps modified tabs open as drafts. Save prompts for a new location. Close any project rooted inside the folder first. If the volume has no Trash, the operation fails without deleting the item.
+
+Renames and moves keep existing tabs, unsaved text and undo history in place across all windows. Vidar updates recent project layouts and follows changes to nested project folders. It refuses to replace existing items. The project root, symbolic links and packages cannot be renamed, moved or trashed directly in the tree. Use Finder for moves between projects or volumes.
+
 ## Build
 
-Extract 2.1.1 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
+Extract 2.2 into a fresh folder. The Swift entry point moved from `main.swift` to `VidarApplication.swift`. Overlaying an older source tree can leave two entry points.
 
 Requirements
 
@@ -196,7 +208,7 @@ Use Help → Vidar Editor Help to open Help on the current display. The window f
 Current pages
 
 - App & Shortcuts - application features, keyboard shortcuts, toolbar controls, sidebar, recovery, appearance, links, and status-bar information
-- Projects - folder setup, file browsing, saving and reopening
+- Projects - folder setup, file management, saving and reopening
 - Outline Mode - numbering, automatic continuation, indent/outdent, body text, and outline settings
 - Vim Keys - implemented Vim modes, motions, editing commands, counts, Visual modes, clipboard behavior, and `:` commands
 
@@ -276,7 +288,6 @@ The build script converts `Resources/AppIcon-1024.png` into a complete macOS `.i
 ## Planned later
 
 - Rendered Markdown preview with toolbar and keyboard switching
-- File and folder management in the project tree
 - Reopen Last Closed Window
 - Optional syntax highlighting for programming languages
 - Recovery-management interface
